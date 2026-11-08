@@ -1,18 +1,32 @@
+from email import header
 import subprocess
 import logging
 import re
 import inspect
 import shutil
 import time
+from turtle import pd
 import hydra
 import os
 import sys
 from pathlib import Path
 
 
-possible_func_names = ["heuristic", "heuristic_v1", "heuristic_v2", "heuristic_v3"]
 
-HEADER_RULES = {
+possible_func_names_mo_mkp = ["heuristic", "heuristic_v1", "heuristic_v2", "heuristic_v3"]
+possible_func_names_mo_tsp=["bias","bias_v1","bias_v2","bias_v3"]
+HEADER_RULES_mo_tsp =  {
+    'import math': ['math'],
+    'import numpy as np': ['np'],
+    'import random': ['random'],
+    'import itertools': ['itertools'],
+    'import functools': ['functools'],
+    'import heapq': ['heapq'],
+    'import copy': ['copy'],
+    'from math import inf': ['inf'],
+    'from typing import List, Tuple, Dict, Optional': ['List', 'Tuple', 'Dict', 'Optional'],
+}
+HEADER_RULES_mo_mkp = {
     'math.h': [
         'sqrt', 'pow', 'fabs', 'ceil', 'floor', 'fmod', 'exp', 'log',
         'log2', 'log10', 'sin', 'cos', 'tan', 'atan2', 'round', 'INFINITY', 'NAN',
@@ -45,7 +59,6 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-possible_func_names = ["heuristic", "heuristic_v1", "heuristic_v2", "heuristic_v3"]
 
 
 def robust_remove(path, retries=10, delay=0.5):
@@ -70,24 +83,50 @@ def print_hyperlink(path, text=None):
     full_path = f"file://{os.path.abspath(path)}"
     return f"\033]8;;{full_path}\033\\{text}\033]8;;\033\\"
 
-def write_heuristic(input_txt_path: str, output_c_path: str) -> None:
-   
-    with open(input_txt_path, 'r', encoding='utf-8', errors='replace') as f:
-        content = f.read()
+def write_heuristic(problem,input_txt_path: str, output_c_path: str) -> None:
 
-    # Construit un pattern qui matche n'importe quel nom de la liste
-    pattern = r'\b(' + '|'.join(re.escape(name) for name in possible_func_names) + r')\b'
+    if problem == "mo_mkp":
+        with open(input_txt_path, 'r', encoding='utf-8', errors='replace') as f:
+            content = f.read()
 
-    new_content, count = re.subn(pattern, 'heuristic', content)
-    if count == 0:
-        raise ValueError(
-            f"Aucun nom de fonction parmi {possible_func_names} trouvé dans '{input_txt_path}'"
-        )
-    if '#include "HBACO.h"\n' not in new_content:
-            new_content = '#include "HBACO.h"\n' + new_content
-    
-    with open(output_c_path, 'w', encoding='utf-8') as f:
-        f.write(new_content)
+        # Construit un pattern qui matche n'importe quel nom de la liste
+        pattern = r'\b(' + '|'.join(re.escape(name) for name in possible_func_names_mo_mkp) + r')\b'
+
+        new_content, count = re.subn(pattern, 'heuristic', content)
+        if count == 0:
+            raise ValueError(
+                f"Aucun nom de fonction parmi {possible_func_names_mo_mkp} trouvé dans '{input_txt_path}'"
+            )
+        if '#include "HBACO.h"\n' not in new_content:
+                new_content = '#include "HBACO.h"\n' + new_content
+        
+        with open(output_c_path, 'w', encoding='utf-8') as f:
+            f.write(new_content)
+    if problem=="mo_tsp":
+        input_txt_path = Path(input_txt_path)
+        output_c_path = Path(output_c_path)
+
+        content = input_txt_path.read_text(encoding="utf-8", errors="replace")
+
+        # Pattern qui matche n'importe quel nom de la liste (mot entier)
+        pattern = r"\b(" + "|".join(re.escape(name) for name in possible_func_names_mo_tsp) + r")\b"
+
+        new_content, count = re.subn(pattern, "bias", content)
+        if count == 0:
+            raise ValueError(
+                f"Aucun nom de fonction parmi {possible_func_names_mo_tsp} "
+                f"trouvé dans '{input_txt_path}'"
+            )
+
+        include_line = header + "\n"
+        if include_line not in new_content:
+            new_content = include_line + new_content
+
+        output_c_path.parent.mkdir(parents=True, exist_ok=True)
+        output_c_path.write_text(new_content, encoding="utf-8")
+
+        return output_c_path
+
 
 
 
@@ -322,6 +361,35 @@ def delete_file(file_path):
     if os.path.isfile(file_path):
         os.remove(file_path)
 
+def csv_to_pareto_txt(csv_path, txt_path=None):
+    csv_path = Path(csv_path)
+    if txt_path is None:
+        txt_path = csv_path.with_suffix(".txt")
+
+    df = pd.read_csv(csv_path)
+    f_cols = [c for c in df.columns if c.startswith("F_")]
+
+    with open(txt_path, "w") as f:
+        for _, row in df[f_cols].iterrows():
+            f.write(" ".join(repr(float(v)) for v in row) + "\n")
+
+    print(f"{len(df)} points written to {txt_path}")
+    return txt_path
+def run_pareto_nrpa(HERE,path_pareto_txt,dataset_info,seed,mood):
+    subprocess.run(
+    [
+        r"C:\pareto-nrpa\env\Scripts\python.exe", r"C:\pareto-nrpa\run\main.py",
+        "problem=mo_tsp",
+        f"problem.n_cities={dataset_info['n_cities']}",
+        f"problem.n_objectives={dataset_info['n_objectives']}",
+        f"seed={dataset_info['seed']}",
+        f"seed_search={seed}"
+    ],
+    check=True,
+    cwd=HERE,
+    )
+    csv_to_pareto_txt(HERE / "runs" / "pareto_nrpa" / "results.csv", path_pareto_txt / f"pareto_set_seed_{seed}.txt")
+    delete_folder(HERE / "runs" )
 
 
 def vider_dossier(dossier_path):
@@ -555,54 +623,58 @@ def kill_exe(exe_name):
 
 
 
-def extract_c_code_from_generator(content):
-    """Extract C heuristic function from the response of the code generator."""
-    
-    # 1. Cherche dans un bloc ```c ... ```
-    pattern_code = r'```c(.*?)```'
-    code_string = re.search(pattern_code, content, re.DOTALL)
-    code_string = code_string.group(1).strip() if code_string is not None else None
-    code_string = rename_heuristic(code_string) if code_string is not None else None
-    if code_string is None:
-        # 2. Cherche la signature de la fonction directement dans le contenu
-        lines = content.split('\n')
-        lines=[l.strip() for l in lines]
-        start = None
-        brace_count = 0
-        end = None
+def extract_code_from_generator(problem,content):
+    if problem=="mo_mkp":
 
-        for i, line in enumerate(lines):
-            # Détecte le début de la fonction via sa signature
-            if 'double heuristic(' in line:
-                start = i
-            
-            # Compte les accolades pour trouver la fin du bloc
-            if start is not None:
-                brace_count += line.count('{') - line.count('}')
-                if brace_count == 0 and '{' in '\n'.join(lines[start:i+1]):
-                    end = i
-                    break
+        """Extract C heuristic function from the response of the code generator."""
+        
+        # 1. Cherche dans un bloc ```c ... ```
+        pattern_code = r'```c(.*?)```'
+        code_string = re.search(pattern_code, content, re.DOTALL)
+        code_string = code_string.group(1).strip() if code_string is not None else None
+        code_string = rename_heuristic(code_string) if code_string is not None else None
+        if code_string is None:
+            # 2. Cherche la signature de la fonction directement dans le contenu
+            lines = content.split('\n')
+            lines=[l.strip() for l in lines]
+            start = None
+            brace_count = 0
+            end = None
 
-        if start is not None and end is not None:
-            code_string = '\n'.join(lines[start:end+1])
+            for i, line in enumerate(lines):
+                # Détecte le début de la fonction via sa signature
+                if 'double heuristic(' in line:
+                    start = i
+                
+                # Compte les accolades pour trouver la fin du bloc
+                if start is not None:
+                    brace_count += line.count('{') - line.count('}')
+                    if brace_count == 0 and '{' in '\n'.join(lines[start:i+1]):
+                        end = i
+                        break
 
-    if code_string is None:
-        return None
+            if start is not None and end is not None:
+                code_string = '\n'.join(lines[start:end+1])
 
-    # 3. Ajoute les includes nécessaires (détection par mot entier, pas substring)
-    needed_headers = []
-    for header, symbols in HEADER_RULES.items():
-        for symbol in symbols:
-            if re.search(r'\b' + re.escape(symbol) + r'\b', code_string):
-                needed_headers.append(header)
-                break  # un seul symbole trouvé suffit pour ajouter ce header
+        if code_string is None:
+            return None
 
-    includes = '\n'.join(f'#include <{h}>' for h in needed_headers)
-    code_string =  (includes + '\n' if includes else '') + code_string
-    
-    if '#include "HBACO.h"\n' not in code_string:
-        code_string = '#include "HBACO.h"\n' + code_string
-    return code_string
+        # 3. Ajoute les includes nécessaires (détection par mot entier, pas substring)
+        needed_headers = []
+        for header, symbols in HEADER_RULES_mo_mkp.items():
+            for symbol in symbols:
+                if re.search(r'\b' + re.escape(symbol) + r'\b', code_string):
+                    needed_headers.append(header)
+                    break  # un seul symbole trouvé suffit pour ajouter ce header
+
+        includes = '\n'.join(f'#include <{h}>' for h in needed_headers)
+        code_string =  (includes + '\n' if includes else '') + code_string
+        
+        if '#include "HBACO.h"\n' not in code_string:
+            code_string = '#include "HBACO.h"\n' + code_string
+        return code_string
+    if problem=="mo_tsp":
+        pass
 
 def filter_code(code_string):
     """Remove lines containing signature and include statements."""

@@ -1,0 +1,4 @@
+Suppose D is an np.ndarray of size (number_of_cities,number_of_cities) and D[i][j] indicates the cost of the edge i->j, state is an int indicating the index in the matrix D of the current city, move is an int indicating the index in the matrix D of another city.
+"bias(D, state, move)" is a float indicating how promising it is to include the city of index "move" to the solution.
+There are three parameters given: D, state and move.
+Constrain the LLM explicitly: state the required complexity bound (e.g. "no embedded loops, no sorting, no dynamic allocation, no recursion")

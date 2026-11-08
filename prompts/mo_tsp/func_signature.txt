@@ -1,0 +1,1 @@
+def bias(D: np.ndarray, state: int, move: int) -> float:

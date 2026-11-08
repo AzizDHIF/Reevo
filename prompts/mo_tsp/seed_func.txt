@@ -1,0 +1,2 @@
+def bias(D, state, move):
+    return -10 * D[state][move]
