@@ -1,0 +1,30 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double total_profit = profit[voisinage[index_item]];
+    double total_weight = 0.0;
+    int dimension = sizeof(capacity) / sizeof(capacity[0]); // Calculate dimension based on capacity array length
+    double weighted_score = 0.0;
+    
+    // Calculate the total weight of the item and neighbors
+    for (int d = 0; d < dimension; d++) {
+        double weight_item = weights[voisinage[index_item]][d];
+        if (capacity[d] >= weight_item) {
+            total_weight += weight_item;
+            weighted_score += profit[voisinage[index_item]] / (1 + total_weight); // prioritize items based on profit
+        }
+    }
+    
+    // Calculate the average profit for the neighbors
+    for (int i = 0; i < nb_voisinage; i++) {
+        total_profit += profit[voisinage[i]];
+        for (int d = 0; d < dimension; d++) {
+            double weight_neighbor = weights[voisinage[i]][d];
+            if (capacity[d] >= weight_neighbor) {
+                weighted_score += profit[voisinage[i]] / (1 + total_weight); // only consider valid neighbors
+            }
+        }
+    }
+    
+    return weighted_score / (1 + total_profit); // Final score based on profits and weights
+}
+```

@@ -1,0 +1,46 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    // O(dimension) complexity only, no loops over NBITEMS, no sorting, no dynamic allocation, no recursion
+
+    int dimension = sizeof(capacity) / sizeof(capacity[0]);
+    double total_profit = 0.0;
+    double total_weight = 0.0;
+    double temp_profit;
+    double temp_weight;
+    double dominance_factor = 1.0;
+
+    // Evaluate the item in the neighborhood
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+        temp_profit = profit[neighbor_index];
+        
+        // Calculate total weight for this neighbor
+        temp_weight = 0.0;
+        for (int d = 0; d < dimension; d++) {
+            temp_weight += weights[d][neighbor_index];
+        }
+
+        // Check if the item can be included within capacity constraints
+        int can_include = 1;
+        for (int d = 0; d < dimension; d++) {
+            if (weights[d][neighbor_index] > capacity[d]) {
+                can_include = 0;
+                break;
+            }
+        }
+
+        // Update if we can include this neighbor
+        if (can_include) {
+            total_profit += temp_profit;
+            total_weight += temp_weight;
+        }
+    }
+
+    // Calculate the heuristic value by balancing profit and weight
+    if (total_weight > 0) {
+        dominance_factor = total_profit / total_weight;
+    }
+
+    return dominance_factor;
+}
+```

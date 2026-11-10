@@ -1,0 +1,21 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    int dimension = sizeof(capacity) / sizeof(capacity[0]);
+    double total_profit = profit[voisinage[index_item]];
+    double weight_sum = 0.0;
+    double weight_penalty = 0.0;
+
+    // Compute the cumulative weight of the neighbors
+    for (int d = 0; d < dimension; d++) {
+        weight_sum += weights[d][voisinage[index_item]];
+        if (weight_sum > capacity[d]) {
+            weight_penalty += weight_sum - capacity[d]; // penalize for exceeding capacity
+        }
+    }
+
+    // Calculate heuristic value considering profit and weight penalty
+    double heuristic_value = total_profit - weight_penalty;
+
+    return heuristic_value;
+}
+```

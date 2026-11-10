@@ -1,0 +1,21 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    // Constants
+    int dimension = sizeof(capacity) / sizeof(capacity[0]); // Determine the dimensions from capacity size
+    double total_profit = profit[voisinage[index_item]];
+    double feasibility_score = 1.0;
+
+    // Evaluate feasibility for each dimension
+    for (int dim = 0; dim < dimension; dim++) {
+        if (weights[voisinage[index_item]][dim] > capacity[dim]) {
+            feasibility_score = 0.0; // Not feasible if weight exceeds capacity
+            break;
+        }
+        // Adjust feasibility score based on remaining capacity
+        feasibility_score *= (capacity[dim] - weights[voisinage[index_item]][dim]) / capacity[dim];
+    }
+
+    // Combine profit with feasibility to calculate heuristic value
+    return total_profit * feasibility_score; // O(dimension) complexity, operates within bounds
+}
+```

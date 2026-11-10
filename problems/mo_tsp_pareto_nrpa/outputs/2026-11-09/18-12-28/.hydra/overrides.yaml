@@ -1,0 +1,5 @@
+- problem=mo_tsp
+- problem.n_cities=32
+- problem.n_objectives=2
+- seed=15
+- seed_search=3

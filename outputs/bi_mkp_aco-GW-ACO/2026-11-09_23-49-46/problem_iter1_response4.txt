@@ -1,0 +1,22 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double total_weight_score = 0, total_profit_score = 0, h = 0;
+    const double EPSILON = 1e-6;
+
+    for (int j = 0; j < dimension; j++) {
+        if (capacity[j] <= EPSILON) {
+            return 0; // Immediately return if capacity is exhausted
+        }
+        double weight_ratio = weights[j][voisinage[index_item]] / capacity[j];
+        total_weight_score += weight_ratio > EPSILON ? weight_ratio : 0; 
+    }
+
+    total_profit_score = profit[voisinage[index_item]] > EPSILON ? profit[voisinage[index_item]] : 0;
+
+    if (total_weight_score > 0) {
+        h = total_profit_score / total_weight_score;
+    }
+
+    return h > EPSILON ? h : 0; // Ensure the heuristic produces a valid score
+}
+```

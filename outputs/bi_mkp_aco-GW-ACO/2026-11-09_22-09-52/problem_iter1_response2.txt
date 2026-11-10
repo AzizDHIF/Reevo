@@ -1,0 +1,24 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0;
+    double total_profit = 0;
+    int j;
+
+    for (j = 0; j < dimension; j++) {
+        double weight_to_capacity_ratio = (capacity[j] > 0) ? (weights[j][voisinage[index_item]] / capacity[j]) : 0;
+        if (weight_to_capacity_ratio > 0) {
+            h += weight_to_capacity_ratio;
+            total_profit += profit[voisinage[index_item]];
+        }
+    }
+
+    double heuristic_value = (total_profit > 0 && h > 0) ? (total_profit / h) : 0;
+    
+    // Sparsification: If h is excessively large, reduce the impact.
+    if (h > 5) {
+        heuristic_value *= 0.1; // Arbitrary reduction for high congestion
+    }
+
+    return heuristic_value;
+}
+```

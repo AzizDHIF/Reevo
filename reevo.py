@@ -57,13 +57,14 @@ class ReEvo:
         self.func_name = self.cfg.problem.func_name
         self.obj_type = self.cfg.problem.obj_type
         self.problem_type = self.cfg.problem.problem_type
+        self.coding_language = self.cfg.problem.coding_language
         
         logging.info("Problem: " + self.problem)
         logging.info("Problem description: " + self.problem_desc)
         logging.info("Function name: " + self.func_name)
         
         self.prompt_dir = f"{self.root_dir}/prompts"
-        self.output_file = f"{self.root_dir}/problems/{self.problem}/gpt.c"
+        self.output_file = f"{self.root_dir}/problems/{self.problem}/gpt.c" if self.coding_language == "c" else f"{self.root_dir}/problems/{self.problem}/gpt.py"
         
         # Loading all text prompts
         # Problem-specific prompt components
@@ -83,18 +84,18 @@ class ReEvo:
         
         
         # Common prompts
-        self.system_generator_prompt = file_to_string(f'{self.prompt_dir}/common/system_generator.txt')
-        self.system_reflector_prompt = file_to_string(f'{self.prompt_dir}/common/system_reflector.txt')
-        self.user_reflector_st_prompt = file_to_string(f'{self.prompt_dir}/common/user_reflector_st.txt') if self.problem_type != "black_box" else file_to_string(f'{self.prompt_dir}/common/user_reflector_st_black_box.txt') # shrot-term reflection
-        self.user_reflector_lt_prompt = file_to_string(f'{self.prompt_dir}/common/user_reflector_lt.txt') # long-term reflection
-        self.crossover_prompt = file_to_string(f'{self.prompt_dir}/common/crossover.txt')
-        self.mutation_prompt = file_to_string(f'{self.prompt_dir}/common/mutation.txt')
-        self.user_generator_prompt = file_to_string(f'{self.prompt_dir}/common/user_generator.txt').format(
+        self.system_generator_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/system_generator.txt')
+        self.system_reflector_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/system_reflector.txt')
+        self.user_reflector_st_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/user_reflector_st.txt') if self.problem_type != "black_box" else file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/user_reflector_st_black_box.txt') # shrot-term reflection
+        self.user_reflector_lt_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/user_reflector_lt.txt') # long-term reflection
+        self.crossover_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/crossover.txt')
+        self.mutation_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/mutation.txt')
+        self.user_generator_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/user_generator.txt').format(
             func_name=self.func_name, 
             problem_desc=self.problem_desc,
             func_desc=self.func_desc,
             )
-        self.seed_prompt = file_to_string(f'{self.prompt_dir}/common/seed.txt').format(
+        self.seed_prompt = file_to_string(f'{self.prompt_dir}/common_{self.coding_language}/seed.txt').format(
             seed_func=self.seed_func,
             func_name=self.func_name,
         )
@@ -109,7 +110,8 @@ class ReEvo:
     def init_population(self) -> None:
         # Evaluate the seed function, and set it as Elite
         logging.info("Evaluating seed function...")
-        code = extract_c_code_from_generator(self.seed_func).replace("v1", "v2")
+        
+        code = extract_code_from_generator(self.coding_language, self.seed_func).replace("v1", "v2")
         logging.info("Seed function code: \n" + code)
         seed_ind = {
             "stdout_filepath": f"problem_iter{self.iteration}_stdout0.txt",
@@ -153,7 +155,7 @@ class ReEvo:
         with open(file_name, 'w', encoding="utf-8",errors="replace") as file:
             file.writelines(response + '\n')
 
-        code = extract_c_code_from_generator(response)
+        code = extract_code_from_generator(self.coding_language, response)
 
         # Extract code and description from response
         std_out_filepath = f"problem_iter{self.iteration}_stdout{response_id}.txt" if file_name is None else file_name + "_stdout.txt"
@@ -248,7 +250,7 @@ class ReEvo:
         logging.debug(f"Iteration {self.iteration}: Processing Code Run {response_id}")
         
         with open(self.output_file, 'w',encoding="utf-8",errors="replace") as file:
-            file.writelines(extract_c_code_from_generator(individual["code"]) + '\n')
+            file.writelines(extract_code_from_generator(self.coding_language, individual["code"]) + '\n')
 
         # Execute the python file with flags
         with open(individual["stdout_filepath"], 'w',encoding="utf-8",errors="replace") as f:

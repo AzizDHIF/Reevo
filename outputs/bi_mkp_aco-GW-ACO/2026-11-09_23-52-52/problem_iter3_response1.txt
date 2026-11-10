@@ -1,0 +1,34 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double score = 0.0;
+    double total_weight = 0.0;
+    double weight_penalty = 0.0;
+    double avg_profit = 0.0;
+    int dimension = sizeof(capacity) / sizeof(capacity[0]); // Assume capacity is passed correctly.
+
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor = voisinage[i];
+        total_weight = 0.0;
+
+        // Calculate total weight of the neighbors
+        for (int d = 0; d < dimension; d++) {
+            total_weight += weights[d][neighbor];
+        }
+
+        // Check against capacity and compute profit
+        if (total_weight <= capacity[0]) { // Assuming single capacity check since the capacity has only been updated for dimension 0.
+            avg_profit += profit[neighbor];
+            score += profit[neighbor] / (1.0 + total_weight); // Scoring based on profit and weight
+        } else {
+            weight_penalty += (total_weight - capacity[0]) * 0.1; // Penalty for exceeding capacity
+        }
+    }
+
+    // Normalize and finalize score adjustments based on average profit and penalties
+    if(nb_voisinage > 0) {
+        score += (avg_profit / nb_voisinage) - weight_penalty;
+    }
+
+    return score > 0 ? score : 0; // Return non-negative score
+}
+```

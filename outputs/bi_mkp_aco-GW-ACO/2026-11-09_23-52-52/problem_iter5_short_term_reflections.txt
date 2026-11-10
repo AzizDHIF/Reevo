@@ -1,0 +1,9 @@
+Leverage local search, prioritize high-profit items, and consider weight ratios for better selection efficiency.
+Use weighted scoring of neighbours, prioritize promising combinations, and leverage dimensional constraints effectively.
+1. Focus on linear combinations of profits and weights.
+2. Incorporate trade-off analysis between objectives.
+3. Use weighted scoring for neighbors.
+4. Leverage capacity utilization ratios.
+Focus on exploiting item interactions, incorporating local optimization metrics, and leveraging cumulative weights efficiently.
+Focus on linear approximations, prioritize promising voisins, and incorporate dynamic profit-to-weight ratios effectively.
+Focus on leveraging item synergy, prioritize immediate constraints, and minimize calculations within fixed dimensions.

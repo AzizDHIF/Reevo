@@ -1,0 +1,20 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0.0, total_profit = profit[voisinage[index_item]];
+    double weight_score = 0.0; // To capture overall weight utilization
+    double normalized_weight;
+
+    for (int j = 0; j < dimension; j++) {
+        normalized_weight = weights[j][voisinage[index_item]] / capacity[j];
+        weight_score += (normalized_weight > 1.0) ? 0.0 : normalized_weight; // Sparsify unpromising candidates
+    } 
+
+    // If all weights are exceeding capacities, return zero to suggest unpromising selection
+    if (weight_score == 0.0) {
+        return 0.0;
+    }
+
+    h = total_profit / weight_score; // Combining profit vs weight score
+    return h; // Complexity O(dimension) only, no loops over NBITEMS, no sorting, no dynamic allocation, no recursion
+}
+```

@@ -1,0 +1,32 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    // Constants
+    const int dimension = 2; // Change this according to your problem's dimension, since it's fixed to 1
+    
+    // Variables
+    double total_profit = 0.0;
+    double total_weight = 0.0;
+    int valid_neighbors = (nb_voisinage < dimension) ? nb_voisinage : dimension;
+
+    // Evaluate the neighbor items
+    for (int i = 0; i < valid_neighbors; i++) {
+        int neighbor_index = voisinage[i];
+        
+        // Calculate profit and weight contribution
+        total_profit += profit[neighbor_index];
+        for (int d = 0; d < dimension; d++) {
+            total_weight += weights[d][neighbor_index];
+        }
+    }
+
+    // Calculate a heuristic value that balances profit against the capacity utilized
+    double heuristic_value = 0.0;
+    for (int d = 0; d < dimension; d++) {
+        if (capacity[d] > 0) {
+            heuristic_value += (total_profit / (total_weight + 1e-6)) * (capacity[d] / total_weight);
+        }
+    }
+
+    return heuristic_value;
+}
+```

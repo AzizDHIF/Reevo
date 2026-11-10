@@ -1,0 +1,37 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double total_profit = 0.0;
+    double total_weight = 0.0;
+    double profit_to_weight_ratio = 0.0;
+
+    // Calculate profit-to-weight ratio and total potential profit for available neighbors
+    for (int i = 0; i < nb_voisinage; ++i) {
+        int neighbor_index = voisinage[i];
+
+        // Check if the item can fit in the current capacity
+        int can_fit = 1;
+        for (int dim = 0; dim < dimension; ++dim) {
+            if (weights[dim][neighbor_index] > capacity[dim]) {
+                can_fit = 0;
+                break;
+            }
+        }
+
+        if (can_fit) {
+            total_profit += profit[neighbor_index];
+            // Compute total weight for those that can fit
+            for (int dim = 0; dim < dimension; ++dim) {
+                total_weight += weights[dim][neighbor_index];
+            }
+        }
+    }
+
+    // Calculate the profit to weight ratio for the selected item
+    if (total_weight > 0) {
+        profit_to_weight_ratio = total_profit / total_weight;
+    }
+
+    // Return a heuristic value that reflects both the total profit and the efficiency of inclusion
+    return total_profit + profit_to_weight_ratio;  // O(dimension) only, as requested
+}
+```

@@ -1,0 +1,28 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double score = 0.0;
+    double total_weight = 0.0;
+    double profit_ratio = 0.0;
+    double epsilon = 1e-6; // Small value to prevent division by zero
+
+    // Calculate the total weight and the score factor for neighbors
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+        
+        // For each dimension
+        for (int j = 0; j < dimension; j++) {
+            // Only consider neighbors that do not exceed capacity
+            if (weights[j][neighbor_index] <= capacity[j]) {
+                total_weight += weights[j][neighbor_index];
+            }
+        }
+        
+        // Calculate profit ratio from the neighbor while preventing division by zero
+        profit_ratio = (total_weight + epsilon) > 0 ? profit[neighbor_index] / (total_weight + epsilon) : 0;
+        score += profit_ratio;
+    }
+
+    // Combine the score with the weight contribution, rank by worth
+    return score > 0 ? profit[voisinage[index_item]] / score : 0;
+}
+```

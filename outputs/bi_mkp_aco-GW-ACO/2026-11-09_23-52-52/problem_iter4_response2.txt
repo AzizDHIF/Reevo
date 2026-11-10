@@ -1,0 +1,30 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    const int dimension = sizeof(capacity) / sizeof(capacity[0]);
+    double weight_sum = 0.0;
+    double profit_sum = 0.0;
+    double score = 0.0;
+    double capacity_used = 0.0;
+    
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+        
+        // Calculate total weight and profit for neigbors
+        for (int d = 0; d < dimension; d++) {
+            weight_sum += weights[d][neighbor_index];
+            if (weight_sum <= capacity[d]) {
+                capacity_used += weights[d][neighbor_index];
+            }
+        }
+        profit_sum += profit[neighbor_index];
+    }
+
+    if (capacity_used > 0) {
+        score = (profit_sum / capacity_used) - weight_sum;  // trade-off analysis
+    } else {
+        score = profit_sum;  // If no capacity used, return profit only
+    }
+
+    return score;
+}
+```

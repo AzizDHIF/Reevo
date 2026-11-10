@@ -1,0 +1,39 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    int dimension = sizeof(capacity) / sizeof(capacity[0]);
+    double score = 0.0;
+    double proximity_factor = 0.5; // Factor to weigh the proximity contribution
+    double profit_weight = 1.0; // Weighing profit impact
+
+    // Evaluate the current item in context of its neighbors
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+
+        // Check if adding this neighbor remains within capacity
+        int feasible = 1;
+        for (int d = 0; d < dimension; d++) {
+            if (weights[neighbor_index][d] > capacity[d]) {
+                feasible = 0;
+                break;
+            }
+        }
+
+        if (feasible) {
+            // Calculate potential profit and weight penalty
+            score += profit[neighbor_index] * profit_weight;
+            for (int d = 0; d < dimension; d++) {
+                score -= weights[neighbor_index][d] * proximity_factor;
+            }
+        }
+    }
+
+    // Apply adaptivity penalty for over capacities
+    for (int d = 0; d < dimension; d++) {
+        if (weights[index_item][d] > capacity[d]) {
+            score *= 0.5; // Penalty factor for exceeding dimensional capacity
+        }
+    }
+
+    return score > 0 ? score : 0; // Ensure we never return negative scores
+}
+```

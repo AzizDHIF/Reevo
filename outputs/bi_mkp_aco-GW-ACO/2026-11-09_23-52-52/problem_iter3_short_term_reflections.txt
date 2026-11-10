@@ -1,0 +1,12 @@
+1. Prioritize high-profit items within capacity constraints.  
+2. Integrate dominance principle for conflicting objectives.  
+3. Use adaptive weighting for profit vs. weight.  
+4. Exploit item proximity in performance evaluation.  
+5. Leverage historical solution performance for refinement.
+Optimize local search by incorporating weighted averages and dynamic scaling for profits and capacities.
+Prioritize high profit-to-weight ratios; consider penalty for exceeding remaining capacities; explore diverse neighbor contributions.
+1. Prioritize high-profit items within capacity limits.
+2. Evaluate neighbors based on aggregated performance metrics.
+3. Implement weighted scoring to balance objectives.
+Focus on linear approximations, prioritize feasible solutions, and learn from successful item combinations.
+Focus on balancing objectives, prioritizing high-profit items, and efficiently leveraging remaining capacity without redundant calculations.

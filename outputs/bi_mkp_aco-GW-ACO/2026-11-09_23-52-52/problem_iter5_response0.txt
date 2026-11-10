@@ -1,0 +1,39 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    int dimension = sizeof(capacity) / sizeof(capacity[0]);
+    double total_profit = 0.0;
+    double total_weight = 0.0;
+    double max_score = 0.0;
+
+    for(int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+        double weight = 0.0;
+        double local_profit = profit[neighbor_index];
+
+        // Calculate the total weight for the current neighbor
+        for(int d = 0; d < dimension; d++) {
+            weight += weights[d][neighbor_index];
+        }
+
+        // Check if the current neighbor can be included based on remaining capacity
+        if(weight <= capacity[0]) { // Since capacity is fixed and equals 1
+            total_profit += local_profit;
+            total_weight += weight;
+        } 
+    }
+
+    // Calculate a heuristic score based on profit-to-weight ratio
+    if(total_weight > 0) {
+        max_score = total_profit / total_weight; 
+    }
+
+    // Factor in penalties for exceeding capacity (if necessary)
+    // In this case, it's simply indicative since we are considering feasible items only
+    double penalty_factor = 1.0;
+    if(total_weight > 1) {
+        penalty_factor = 0.5; // Penalize if weight exceeds capacity (arbitrary example)
+    }
+
+    return max_score * penalty_factor;
+}
+```

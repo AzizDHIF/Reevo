@@ -1,0 +1,5 @@
+1. Employ a multi-layered scoring system blending profit, weight, and proximity.  
+2. Integrate past solution trends for better item selection.  
+3. Utilize adaptive penalties for over-capacity and dynamically adjust weights based on iteration feedback.  
+4. Explore hybrid neighbor solutions to enhance local search diversity.  
+5. Refine feasibility checks to streamline calculations.

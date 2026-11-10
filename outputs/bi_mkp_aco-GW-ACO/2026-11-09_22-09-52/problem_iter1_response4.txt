@@ -1,0 +1,24 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0;
+    double total_weight = 0;
+    double total_profit = 0;
+    double potential = 0;
+
+    for (int j = 0; j < dimension; j++) {
+        if (capacity[j] > 0 && weights[j][voisinage[index_item]] <= capacity[j]) {
+            total_weight += weights[j][voisinage[index_item]];
+            total_profit += profit[voisinage[index_item]];
+        }
+    }
+
+    if (total_weight > 0) {
+        potential = total_profit / total_weight; // The ratio of profit to weight
+    } else {
+        potential = 0; // If we cannot include the item, consider it unpromising
+    }
+    
+    // Sparsify by applying a threshold
+    return (potential > 0.1) ? potential : 0; // Setting a minimum threshold to avoid unpromising choices
+}
+```

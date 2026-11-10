@@ -1,0 +1,9 @@
+problem_name: mo_tsp_pareto_nrpa
+problem_type: pareto_nrpa
+obj_type: min
+problem_size: 24 # problem size for training
+func_name: bias
+func_signature: 'def bias('
+coding_language: python
+possible_func_names : ["bias","bias_v1","bias_v2","bias_v3"]
+description: Solving Multi-Objective Travel Salesman Problems (MO-TSP) through Pareto Nested Rollout Policy Adaptation (Pareto-NRPA), wich is a Monte-Carlo Search Algorithm for Multi-Objective Optimization. MO-TSP involves finding a tour that visits a set of cities while simultaneously optimizing multiple conflicting objectives (e.g., minimizing total distance and minimizing total cost).

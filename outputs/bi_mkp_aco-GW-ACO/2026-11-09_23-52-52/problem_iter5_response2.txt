@@ -1,0 +1,36 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    int dimension = 0;
+    while (weights[dimension] != NULL) dimension++; // Find the number of dimensions, O(dimension) only, no loops over NBITEMS
+
+    double total_profit = profit[voisinage[index_item]];
+    double total_weight = 0.0;
+    double potential_score = 0.0;
+    
+    for (int d = 0; d < dimension; d++) { // Loop over each dimension
+        total_weight += weights[d][voisinage[index_item]];
+        if (capacity[d] >= total_weight) {
+            potential_score += (total_profit / (total_weight + 1e-6)); // Avoid division by zero
+        } else {
+            potential_score -= 0.5 * total_profit; // Penalty for constraint violation
+        }
+    }
+
+    // Considering neighbors to enhance selection efficiency
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+        double neighbor_profit = profit[neighbor_index];
+        double neighbor_weight = 0.0;
+
+        for (int d = 0; d < dimension; d++) {
+            neighbor_weight += weights[d][neighbor_index];
+        }
+
+        if (capacity[0] >= neighbor_weight) { // Only consider valid neighbors
+            potential_score += neighbor_profit / (neighbor_weight + 1e-6);
+        }
+    }
+
+    return potential_score;
+}
+```

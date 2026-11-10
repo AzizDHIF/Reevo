@@ -6,16 +6,38 @@ import inspect
 import shutil
 import time
 from turtle import pd
-import hydra
 import os
 import sys
+import cfg
+# utils/utils.py
+import subprocess, logging, re, shutil, time, os, sys
 from pathlib import Path
+import hydra
+import pandas as pd   # (et non "from turtle import pd")
 
+logging.basicConfig(level=logging.INFO)
 
+# Variables globales remplies par init_config()
+func_name = None
+func_signature = None
+possible_func_names = None
+coding_language = None
+HEADER_RULES = {}
+header = ""   # utilisé par write_heuristic en Python
 
-possible_func_names_mo_mkp = ["heuristic", "heuristic_v1", "heuristic_v2", "heuristic_v3"]
-possible_func_names_mo_tsp=["bias","bias_v1","bias_v2","bias_v3"]
-HEADER_RULES_mo_tsp =  {
+C_HEADER_RULES = {
+    'math.h': ['sqrt', 'pow', 'fabs', 'ceil', 'floor', 'fmod', 'exp', 'log',
+               'log2', 'log10', 'sin', 'cos', 'tan', 'atan2', 'round', 'INFINITY', 'NAN'],
+    'float.h': ['DBL_MAX', 'DBL_MIN', 'FLT_MAX', 'FLT_MIN', 'DBL_EPSILON', 'FLT_EPSILON'],
+    'limits.h': ['INT_MAX', 'INT_MIN', 'UINT_MAX', 'LONG_MAX', 'LONG_MIN', 'CHAR_MAX'],
+    'stdlib.h': ['malloc', 'calloc', 'realloc', 'free', 'rand', 'srand', 'abs', 'qsort', 'exit'],
+    'string.h': ['memset', 'memcpy', 'strcpy', 'strncpy', 'strcmp', 'strncmp', 'strlen', 'strcat'],
+    'stdio.h': ['printf', 'scanf', 'fprintf', 'sprintf', 'snprintf', 'fopen', 'fclose'],
+    'stdbool.h': ['bool', 'true', 'false'],
+    'stdint.h': ['int32_t', 'uint32_t', 'int64_t', 'uint64_t', 'int8_t', 'uint8_t'],
+}
+
+PYTHON_HEADER_RULES = {
     'import math': ['math'],
     'import numpy as np': ['np'],
     'import random': ['random'],
@@ -26,34 +48,16 @@ HEADER_RULES_mo_tsp =  {
     'from math import inf': ['inf'],
     'from typing import List, Tuple, Dict, Optional': ['List', 'Tuple', 'Dict', 'Optional'],
 }
-HEADER_RULES_mo_mkp = {
-    'math.h': [
-        'sqrt', 'pow', 'fabs', 'ceil', 'floor', 'fmod', 'exp', 'log',
-        'log2', 'log10', 'sin', 'cos', 'tan', 'atan2', 'round', 'INFINITY', 'NAN',
-    ],
-    'float.h': [
-        'DBL_MAX', 'DBL_MIN', 'FLT_MAX', 'FLT_MIN', 'DBL_EPSILON', 'FLT_EPSILON',
-    ],
-    'limits.h': [
-        'INT_MAX', 'INT_MIN', 'UINT_MAX', 'LONG_MAX', 'LONG_MIN', 'CHAR_MAX',
-    ],
-    'stdlib.h': [
-        'malloc', 'calloc', 'realloc', 'free', 'rand', 'srand', 'abs', 'qsort', 'exit',
-    ],
-    'string.h': [
-        'memset', 'memcpy', 'strcpy', 'strncpy', 'strcmp', 'strncmp', 'strlen', 'strcat',
-    ],
-    'stdio.h': [
-        'printf', 'scanf', 'fprintf', 'sprintf', 'snprintf', 'fopen', 'fclose',
-    ],
-    'stdbool.h': [
-        'bool', 'true', 'false',
-    ],
-    'stdint.h': [
-        'int32_t', 'uint32_t', 'int64_t', 'uint64_t', 'int8_t', 'uint8_t',
-    ],
-}
 
+
+def init_config(cfg):
+    """À appeler une fois depuis main.py, avec la config Hydra."""
+    global func_name, func_signature, possible_func_names, coding_language, HEADER_RULES
+    func_name = cfg.problem.func_name
+    func_signature = cfg.problem.func_signature
+    possible_func_names = cfg.problem.possible_func_names
+    coding_language = cfg.problem.coding_language
+    HEADER_RULES = C_HEADER_RULES if coding_language == "c" else PYTHON_HEADER_RULES
 for _s in (sys.stdout, sys.stderr):
     try:
         _s.reconfigure(encoding="utf-8", errors="replace")
@@ -83,38 +87,38 @@ def print_hyperlink(path, text=None):
     full_path = f"file://{os.path.abspath(path)}"
     return f"\033]8;;{full_path}\033\\{text}\033]8;;\033\\"
 
-def write_heuristic(problem,input_txt_path: str, output_c_path: str) -> None:
+def write_heuristic(coding_language,input_txt_path: str, output_c_path: str) -> None:
 
-    if problem == "mo_mkp":
+    if coding_language == "C":
         with open(input_txt_path, 'r', encoding='utf-8', errors='replace') as f:
             content = f.read()
 
         # Construit un pattern qui matche n'importe quel nom de la liste
-        pattern = r'\b(' + '|'.join(re.escape(name) for name in possible_func_names_mo_mkp) + r')\b'
-
-        new_content, count = re.subn(pattern, 'heuristic', content)
+        pattern = r'\b(' + '|'.join(re.escape(name) for name in possible_func_names) + r')\b'
+        
+        new_content, count = re.subn(pattern, func_name, content)
         if count == 0:
             raise ValueError(
-                f"Aucun nom de fonction parmi {possible_func_names_mo_mkp} trouvé dans '{input_txt_path}'"
+                f"Aucun nom de fonction parmi {possible_func_names} trouvé dans '{input_txt_path}'"
             )
         if '#include "HBACO.h"\n' not in new_content:
                 new_content = '#include "HBACO.h"\n' + new_content
         
         with open(output_c_path, 'w', encoding='utf-8') as f:
             f.write(new_content)
-    if problem=="mo_tsp":
+    if coding_language == "Python":
         input_txt_path = Path(input_txt_path)
         output_c_path = Path(output_c_path)
 
         content = input_txt_path.read_text(encoding="utf-8", errors="replace")
 
         # Pattern qui matche n'importe quel nom de la liste (mot entier)
-        pattern = r"\b(" + "|".join(re.escape(name) for name in possible_func_names_mo_tsp) + r")\b"
+        pattern = r"\b(" + "|".join(re.escape(name) for name in possible_func_names) + r")\b"
 
-        new_content, count = re.subn(pattern, "bias", content)
+        new_content, count = re.subn(pattern, func_name, content)
         if count == 0:
             raise ValueError(
-                f"Aucun nom de fonction parmi {possible_func_names_mo_tsp} "
+                f"Aucun nom de fonction parmi {possible_func_names} "
                 f"trouvé dans '{input_txt_path}'"
             )
 
@@ -164,6 +168,17 @@ def run_aco(WORK_DIR,executable, args=[]):
     if result.returncode != 0:
         print(f"Erreur à l'exécution (code {result.returncode})")
         sys.exit(1)
+def sweep(work_dir):
+    
+        kill_exe("WeightACO_*.exe")          # taskkill accepte le joker *
+        for p in glob.glob(os.path.join(work_dir, "results_individual_*")):
+            robust_remove(p)
+        for p in glob.glob(os.path.join(work_dir, "WeightACO_*.exe")):
+            robust_remove(p)
+        for p in glob.glob(os.path.join(work_dir, "results_val_dataset_*.txt")):
+            robust_remove(p)
+        robust_remove(os.path.join(work_dir, "pareto_set_val"))
+ 
 def extraire_pareto_sets(fichier_entree, dossier_sortie,n_dim):
     import os
 
@@ -202,6 +217,52 @@ def extraire_pareto_sets(fichier_entree, dossier_sortie,n_dim):
 
     print(f"{compteur} fichiers créés dans '{dossier_sortie}'")
 
+
+def filter_code(code_string):
+    if coding_language == "C":
+        
+        """Remove lines containing signature and include statements."""
+        lines = code_string.split('\n')
+        lines=[l.strip() for l in lines]
+        filtered_lines = []
+
+        # Enlever les includes
+        lines = [line for line in lines if not line.startswith('#include')]
+
+        # Trouver la première accolade et garder tout ce qui est après
+        first_brace = None
+        for i, line in enumerate(lines):
+            if '{' in line:
+                # Tronquer la ligne pour commencer au '{'
+                lines[i] = line[line.index('{'):]
+                first_brace = i
+                break
+        
+        if first_brace is not None:
+            filtered_lines = lines[first_brace:]
+
+        return '\n'.join(filtered_lines)
+
+    if coding_language == "Python":
+        """Remove lines containing signature and import statements."""
+        lines = code_string.split('\n')
+        lines=[l.strip() for l in lines]
+        filtered_lines = []
+
+        # Enlever les imports
+        lines = [line for line in lines if not line.startswith('import') and not line.startswith('from')]
+
+        # Trouver la première ligne de code après la signature et garder tout ce qui est après
+        first_code_line = None
+        for i, line in enumerate(lines):
+            if line and not line.startswith('#'):  # Ignore les lignes vides et les commentaires
+                first_code_line = i
+                break
+        
+        if first_code_line is not None:
+            filtered_lines = lines[first_code_line:]
+
+        return '\n'.join(filtered_lines)
 
 
 
@@ -375,20 +436,20 @@ def csv_to_pareto_txt(csv_path, txt_path=None):
 
     print(f"{len(df)} points written to {txt_path}")
     return txt_path
-def run_pareto_nrpa(HERE,path_pareto_txt,dataset_info,seed,mood):
+def run_pareto_nrpa(HERE,path_pareto_dir,dataset_info,search_seed):
     subprocess.run(
     [
         r"C:\pareto-nrpa\env\Scripts\python.exe", r"C:\pareto-nrpa\run\main.py",
-        "problem=mo_tsp",
+        "problem=mo_tsp_pareto_nrpa",
         f"problem.n_cities={dataset_info['n_cities']}",
         f"problem.n_objectives={dataset_info['n_objectives']}",
         f"seed={dataset_info['seed']}",
-        f"seed_search={seed}"
+        f"seed_search={search_seed}"
     ],
     check=True,
     cwd=HERE,
     )
-    csv_to_pareto_txt(HERE / "runs" / "pareto_nrpa" / "results.csv", path_pareto_txt / f"pareto_set_seed_{seed}.txt")
+    csv_to_pareto_txt(HERE / "runs" / "pareto_nrpa" / "results.csv", path_pareto_dir / f"pareto_{search_seed}.txt")
     delete_folder(HERE / "runs" )
 
 
@@ -407,20 +468,6 @@ def vider_dossier(dossier_path):
         except Exception as e:
             print(f"Impossible de supprimer {chemin} : {e}")
 
-def get_pareto_ref_etendue(pareto_ref_path):
-    points = []
-    with open(pareto_ref_path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                points.append([float(x) for x in line.split()])
-    
-    nb_obj = len(points[0])
-    etendues = [
-        max(p[j] for p in points) - min(p[j] for p in points)
-        for j in range(nb_obj)
-    ]
-    return sum(etendues) / len(etendues)
 
 
 def fichier_vide_ou_une_ligne(chemin_fichier):
@@ -445,57 +492,8 @@ def copy_folder_to_run_dir(source_dir: str, dest_dir: Path, folder_name: str = N
     shutil.copytree(source_dir, dest_path, dirs_exist_ok=True)
     logging.info(f"Dossier copié: {print_hyperlink(dest_path)}")
     return dest_path
-def write_heuristic_on_txt(WORK_DIR,file_path):
-    with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
-        content = f.read()
-
-    start_marker = "```c"
-    end_marker = "```"
-
-    start_index = content.find(start_marker)
-    if start_index == -1:
-        raise ValueError("Bloc de code C non trouvé (marqueur ```c manquant).")
-    start_index += len(start_marker)
-
-    end_index = content.find(end_marker, start_index)
-    if end_index == -1:
-        raise ValueError("Bloc de code C non fermé (marqueur ``` de fin manquant).")
-
-    c_code = content[start_index:end_index].strip()
-
-    c_code = normalize_heuristic_signature(c_code)
-
-    with open(os.path.join(WORK_DIR, "gpt.txt"), "w", encoding='utf-8') as f:
-        f.write('#include "HBACO.h" \n')
-        f.write(c_code)
 
 
-def normalize_heuristic_signature(c_code: str) -> str:
-    """
-    Force la signature de la fonction heuristique générée à utiliser
-    des pointeurs (double**, double*, int*) plutôt que des tableaux
-    à taille fixe (double[dimension][NBITEMS], etc.), quel que soit
-    le format produit par le LLM. Le corps de la fonction n'est pas
-    modifié, seule la ligne de signature l'est.
-    """
-    pattern = r'double\s+(' + '|'.join(re.escape(name) for name in possible_func_names) + r')\s*\(.*?\)\s*\{'
-
-    def replace_signature(match):
-        func_name = match.group(1)
-        return (
-            f'double {func_name}(int index_item, double **weights, double *capacity, '
-            f'int nb_voisinage, int *voisinage, double *profit) {{'
-        )
-
-    new_code, count = re.subn(pattern, replace_signature, c_code, count=1, flags=re.DOTALL)
-
-    if count == 0:
-        raise ValueError(
-            f"Signature de fonction heuristique introuvable ou non conforme parmi {possible_func_names} "
-            "pour normalisation."
-        )
-
-    return new_code
 
 def rename_heuristic(content: str) -> str:
     
@@ -503,14 +501,13 @@ def rename_heuristic(content: str) -> str:
     # Pattern qui matche n'importe quel nom de la liste
     pattern = r'\b(' + '|'.join(re.escape(name) for name in possible_func_names) + r')\b'
 
-    new_content, count = re.subn(pattern, 'heuristic', content)
+    new_content, count = re.subn(pattern, func_name, content)
     if count == 0:
         raise ValueError(
             f"Aucun nom de fonction parmi {possible_func_names} trouvé dans le contenu fourni"
         )
 
-    if '#include "HBACO.h"\n' not in new_content:
-        new_content = '#include "HBACO.h"\n' + new_content
+    
 
     return new_content
 def init_client(cfg):
@@ -533,16 +530,7 @@ def init_client(cfg):
     
 import glob
 
-def sweep(work_dir):
-    
-    kill_exe("WeightACO_*.exe")          # taskkill accepte le joker *
-    for p in glob.glob(os.path.join(work_dir, "results_individual_*")):
-        robust_remove(p)
-    for p in glob.glob(os.path.join(work_dir, "WeightACO_*.exe")):
-        robust_remove(p)
-    for p in glob.glob(os.path.join(work_dir, "results_val_dataset_*.txt")):
-        robust_remove(p)
-    robust_remove(os.path.join(work_dir, "pareto_set_val"))
+
 def cleanup_individual(work_dir,response_id):
     
     exe = f"WeightACO_train_100items_results_individual_{response_id}.exe"
@@ -611,20 +599,12 @@ def kill_exe(exe_name):
     subprocess.run(["taskkill", "/F", "/T", "/IM", exe_name],
                    capture_output=True)
 
-"""def extract_description(response: str) -> tuple[str, str]:
-    # Regex patterns to extract code description enclosed in GPT response, it starts with ‘<start>’ and ends with ‘<end>’
-    pattern_desc = [r'<start>(.*?)```python', r'<start>(.*?)<end>']
-    for pattern in pattern_desc:
-        desc_string = re.search(pattern, response, re.DOTALL)
-        desc_string = desc_string.group(1).strip() if desc_string is not None else None
-        if desc_string is not None:
-            break
-    return desc_string"""
 
 
 
-def extract_code_from_generator(problem,content):
-    if problem=="mo_mkp":
+
+def extract_code_from_generator(coding_language,content):
+    if coding_language=="c":
 
         """Extract C heuristic function from the response of the code generator."""
         
@@ -643,7 +623,7 @@ def extract_code_from_generator(problem,content):
 
             for i, line in enumerate(lines):
                 # Détecte le début de la fonction via sa signature
-                if 'double heuristic(' in line:
+                if func_signature in line:
                     start = i
                 
                 # Compte les accolades pour trouver la fin du bloc
@@ -661,7 +641,7 @@ def extract_code_from_generator(problem,content):
 
         # 3. Ajoute les includes nécessaires (détection par mot entier, pas substring)
         needed_headers = []
-        for header, symbols in HEADER_RULES_mo_mkp.items():
+        for header, symbols in HEADER_RULES.items():
             for symbol in symbols:
                 if re.search(r'\b' + re.escape(symbol) + r'\b', code_string):
                     needed_headers.append(header)
@@ -673,31 +653,65 @@ def extract_code_from_generator(problem,content):
         if '#include "HBACO.h"\n' not in code_string:
             code_string = '#include "HBACO.h"\n' + code_string
         return code_string
-    if problem=="mo_tsp":
-        pass
+    if coding_language == "python":
 
-def filter_code(code_string):
-    """Remove lines containing signature and include statements."""
-    lines = code_string.split('\n')
-    lines=[l.strip() for l in lines]
-    filtered_lines = []
+        """Extract Python heuristic function from the response of the code generator."""
 
-    # Enlever les includes
-    lines = [line for line in lines if not line.startswith('#include')]
+        # 1. Search for a function inside a ```python ... ``` or ```py ... ``` code block
+        pattern_code = r'```python(.*?)```'
+        code_match = re.search(pattern_code, content, re.DOTALL)
 
-    # Trouver la première accolade et garder tout ce qui est après
-    first_brace = None
-    for i, line in enumerate(lines):
-        if '{' in line:
-             # Tronquer la ligne pour commencer au '{'
-            lines[i] = line[line.index('{'):]
-            first_brace = i
-            break
-    
-    if first_brace is not None:
-        filtered_lines = lines[first_brace:]
+        code_string = code_match.group(1).strip() if code_match is not None else None
+        code_string = rename_heuristic(code_string) if code_string is not None else None
 
-    return '\n'.join(filtered_lines)
+        if code_string is None:
+
+            # 2. Search for the function signature directly in the content
+            lines = content.split('\n')
+
+            start = None
+            end = None
+
+            for i, line in enumerate(lines):
+
+                # Detect the beginning of the heuristic function
+                if re.match(r'^\s*def\s+' + re.escape(func_signature) + r'\s*\(', line):
+                    start = i
+                    break
+
+            if start is not None:
+
+                # 3. Extract the complete function using indentation
+                base_indent = len(lines[start]) - len(lines[start].lstrip())
+
+                for i in range(start + 1, len(lines)):
+
+                    line = lines[i]
+
+                    # Ignore empty lines
+                    if not line.strip():
+                        continue
+
+                    current_indent = len(line) - len(line.lstrip())
+
+                    # A non-empty line with indentation <= base indentation
+                    # indicates the end of the function
+                    if current_indent <= base_indent:
+                        end = i - 1
+                        break
+
+                if end is None:
+                    end = len(lines) - 1
+
+                code_string = '\n'.join(lines[start:end+1]).strip()
+                code_string = rename_heuristic(code_string)
+
+        if code_string is None:
+            return None
+
+        return code_string
+
+
 
 def get_last_n_lines(file_path,nb_lines):
     with open(file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -1149,22 +1163,3 @@ def get_code_path(execution_directory):
         print("Chemin non trouvé dans le fichier.")
 
 
-if __name__ == "__main__":
-    # Test de la fonction extract_c_code_from_generator
-    test_strings = """```c
-double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
-    double h=0;
-    double variance = 0;
-    for(int j=0; j<dimension;j++) {
-        h = h + weights[j][voisinage[index_item]]/capacity[j]; 
-        variance += weights[j][voisinage[index_item]]*weights[j][voisinage[index_item]];
-    }
-    
-    double diversity_factor = sqrt(variance / dimension);
-    
-    return diversity_factor > 0 ? profit[voisinage[index_item]]/h : 0;
-}
-```
-"""
-    print("=== Test de la fonction extract_c_code_from_generator ===")
-    print(extract_c_code_from_generator(test_strings))

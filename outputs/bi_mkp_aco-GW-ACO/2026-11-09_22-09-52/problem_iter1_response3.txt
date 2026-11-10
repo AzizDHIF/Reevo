@@ -1,0 +1,24 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 1e-10; // Small value to prevent division by zero
+    double total_profit = 0.0;
+    double weight_factor = 0.0; 
+
+    for (int j = 0; j < dimension; j++) {
+        if (weights[j][voisinage[index_item]] > capacity[j]) { // if weight exceeds capacity
+            return 0.0; // Unpromising element
+        }
+        weight_factor += weights[j][voisinage[index_item]] / capacity[j]; 
+    }
+
+    h += weight_factor;
+    
+    // According to multi-objective, preferable to maximally boost acceptable profit
+    total_profit = profit[voisinage[index_item]];
+
+    // Sparsifying the solution by considering a reward-to-weight ratio
+    double heuristic_value = (total_profit > 0.0 && h > 0.0) ? total_profit / h : 0.0;
+    
+    return heuristic_value;
+}
+```

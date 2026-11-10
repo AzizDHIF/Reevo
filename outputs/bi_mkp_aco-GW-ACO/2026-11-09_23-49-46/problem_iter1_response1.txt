@@ -1,0 +1,35 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double score = 0.0;
+    double weightSum = 0.0;
+    double potentialWeight = 0.0;
+
+    for (int j = 0; j < dimension; j++) {
+        double currentWeight = weights[j][voisinage[index_item]];
+        if (currentWeight <= capacity[j]) {
+            potentialWeight += currentWeight;
+        }
+    }
+
+    if (potentialWeight > 0) {
+        weightSum = 0;
+        for (int j = 0; j < dimension; j++) {
+            if (weights[j][voisinage[index_item]] <= capacity[j]) {
+                weightSum += weights[j][voisinage[index_item]];
+            } else {
+                weightSum = 0; // If it exceeds capacity, score for weight zero
+                break;
+            }
+        }
+    }
+
+    score = profit[voisinage[index_item]] / (weightSum > 0 ? weightSum : 1);
+    
+    // Sparsifying heuristic by setting overly low scores to zero
+    if (score < 0.1) {
+        return 0.0; // Setting a threshold to reject low scores
+    }
+
+    return score;
+}
+```

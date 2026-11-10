@@ -1,0 +1,33 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0;
+    double max_profit = 0;
+    double min_weight_ratio = 1e20; // A large initial weight ratio
+
+    for (int j = 0; j < dimension; j++) {
+        if (capacity[j] > 0.0) { // Only consider valid capacities
+            double weight_ratio = weights[j][voisinage[index_item]] / capacity[j];
+            if (weight_ratio < min_weight_ratio) {
+                min_weight_ratio = weight_ratio; // Determine the minimum weight ratio for normalization
+            }
+        }
+    }
+
+    for (int i = 0; i < nb_voisinage; i++) {
+        double item_weight = 0;
+        
+        for (int j = 0; j < dimension; j++) {
+            item_weight += weights[j][voisinage[i]]; // Accumulating weights of all neighbors
+        }
+
+        if (item_weight > 0.0) { // Ensure item contributes weight
+            double adjusted_profit = profit[voisinage[i]] * (1.0 / (item_weight * min_weight_ratio));
+            if(adjusted_profit > 0) {
+                h += adjusted_profit; // Summing only promising contributions
+            }
+        }
+    }
+
+    return h > 0 ? profit[voisinage[index_item]] / h : 0; // Normalize heuristic by total contribution, return 0 if not promising
+}
+```

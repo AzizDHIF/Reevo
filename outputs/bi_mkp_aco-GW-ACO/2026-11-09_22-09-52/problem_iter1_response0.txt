@@ -1,0 +1,24 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0;
+    double total_rating = 0;
+    double weight_factor;
+    double profit_index = profit[voisinage[index_item]];
+    double scaling_factor = 1.0;
+    
+    for (int j = 0; j < dimension; j++) {
+        weight_factor = (capacity[j] > 0) ? weights[j][voisinage[index_item]] / capacity[j] : 0;
+        h += weight_factor;
+    }
+    
+    if (h > 0) {
+        // Combine profits and weight factors into a more condensed heuristic
+        total_rating = profit_index / h;
+        
+        // Sparse condition: acknowledge promising items if ratings exceed a threshold
+        total_rating = (total_rating > scaling_factor) ? total_rating : 0;
+    }
+    
+    return total_rating;
+}
+```

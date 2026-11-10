@@ -1,0 +1,38 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    const int dimension = sizeof(capacity) / sizeof(capacity[0]);
+    double score = 0.0;
+    double total_weight = 0.0;
+    double total_profit = profit[voisinage[index_item]];
+    
+    for (int d = 0; d < dimension; d++) {
+        if (weights[voisinage[index_item]][d] <= capacity[d]) {
+            total_weight += weights[voisinage[index_item]][d];
+        } else {
+            total_profit *= 0.5; // Penalize for over-capacity
+        }
+    }
+    
+    // Score calculation based on weight and total profit
+    score = total_profit / (1 + total_weight); // Encourages high profit and low weight
+    
+    // Consider neighboring items for a more robust decision
+    for (int i = 0; i < nb_voisinage; i++) {
+        if (i != index_item) {
+            double neighbor_profit = profit[voisinage[i]];
+            double neighbor_weight = 0.0;
+
+            for (int d = 0; d < dimension; d++) {
+                if (weights[voisinage[i]][d] <= capacity[d]) {
+                    neighbor_weight += weights[voisinage[i]][d];
+                }
+            }
+            
+            // Integrate neighboring item scores
+            score += (neighbor_profit / (1 + neighbor_weight)) * 0.1; // Small influence
+        }
+    }
+    
+    return score > 0 ? score : 0; // Ensure non-negative score
+}
+```

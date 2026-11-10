@@ -1,0 +1,21 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0;
+    double profit_contribution = 0;
+    double total_weight_contribution = 0;
+
+    for (int j = 0; j < dimension; j++) {
+        if (capacity[j] > 0 && weights[j][voisinage[index_item]] > 0) {
+            total_weight_contribution += weights[j][voisinage[index_item]];
+            h += (weights[j][voisinage[index_item]] / capacity[j]);
+        }
+    }
+
+    if (h == 0) return 0;  // Prevent division by zero
+
+    profit_contribution = profit[voisinage[index_item]] / h;
+
+    // Sparsifying: Output zero if unpromising based on weight contribution
+    return (total_weight_contribution > 0) ? profit_contribution : 0;   
+}
+```

@@ -1,0 +1,26 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double potential_value = 0.0;
+    double total_weight = 0.0;
+    int dimension = sizeof(capacity) / sizeof(capacity[0]); // Determine dimension based on capacity size
+
+    // Calculate the total weight of the item and its neighbors with respect to capacity constraints
+    for (int d = 0; d < dimension; d++) {
+        if (weights[index_item][d] <= capacity[d]) {
+            total_weight += weights[index_item][d];
+        } else {
+            return -1.0; // Invalid item due to exceeding capacity
+        }
+    }
+
+    // Evaluate the potential value considering profit and weight synergy
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor = voisinage[i];
+        if (weights[neighbor][0] <= capacity[0]) { // Check capacity for first dimension
+            potential_value += profit[neighbor] * (1 - (weights[neighbor][0] / capacity[0])); // Synergistic profit impact
+        }
+    }
+
+    return potential_value + profit[index_item] * (1 - (total_weight / capacity[0])); // Combine profits adjusting for weight
+}
+```

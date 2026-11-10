@@ -1,0 +1,16 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit){
+    double h = 0;
+    double positive_contrib = 0;
+    for(int j = 0; j < dimension; j++){
+        double weight_ratio = (capacity[j] <= 0) ? 0 : (weights[j][voisinage[index_item]] / capacity[j]); 
+        // Consider only promising elements contributing to the heuristic
+        if(weight_ratio > 0){
+            h += weight_ratio;
+            positive_contrib += (profit[voisinage[index_item]] * weight_ratio);
+        }
+    }
+    // Set unpromising heuristic to zero if no capacity is available or if no positive contribution
+    return (h > 0) ? (positive_contrib / h) : 0.0;
+}
+```

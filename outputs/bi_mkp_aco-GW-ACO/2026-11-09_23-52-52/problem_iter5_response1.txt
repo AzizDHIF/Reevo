@@ -1,0 +1,37 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    int dimension = 2; // Assuming a fixed dimension size you can replace as needed
+    double score = 0.0;
+    double total_weight = 0.0;
+    double total_profit = 0.0;
+    
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+        double weight_ratio = 0.0;
+        double relative_profit = profit[neighbor_index];
+
+        // Calculate the weight contribution and check against capacity
+        for (int d = 0; d < dimension; d++) {
+            total_weight += weights[d][neighbor_index];
+            if (total_weight <= capacity[d]) {
+                weight_ratio += relative_profit / (weights[d][neighbor_index] + 1e-6); // Small value to avoid division by zero
+            } else {
+                weight_ratio *= 0.5; // Penalize for exceeding capacity
+            }
+        }
+        
+        // Assess the profit-to-weight efficiency
+        score += weight_ratio;
+        
+        // Penalize for constraints violations while exploring neighbor interactions
+        if (total_weight > capacity[0]) {
+            score -= (total_weight - capacity[0]) * 0.1; // Adjust penalty factor as needed
+        }
+        
+        total_profit += relative_profit; // Accumulate potential profit
+    }
+
+    score += total_profit / (nb_voisinage + 1e-6); // Normalize the score based on neighbors
+    return score; // Final scoring based on combined local optimization metrics
+}
+```

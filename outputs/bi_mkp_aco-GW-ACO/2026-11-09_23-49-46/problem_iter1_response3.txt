@@ -1,0 +1,32 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0;
+    double min_weight_ratio = 1e10; // Initiate to a very large value
+    double item_profit = profit[voisinage[index_item]];
+    int count_valid_items = 0;
+
+    for(int j = 0; j < dimension; j++) {
+        if (weights[j][voisinage[index_item]] > 0 && capacity[j] > 0) {
+            double weight_ratio = weights[j][voisinage[index_item]] / capacity[j];
+            h += weight_ratio;
+            if (weight_ratio < min_weight_ratio) {
+                min_weight_ratio = weight_ratio;
+            }
+            count_valid_items++;
+        }
+    }
+
+    // If count_valid_items is zero, return 0 to avoid division by zero
+    if (count_valid_items == 0) {
+        return 0;
+    }
+    
+    double normalized_h = h / count_valid_items; // Average weight ratio 
+    double score = item_profit / normalized_h;
+
+    // Sparsifying the heuristic based on a penalty for low profit or weight ratios
+    score *= (item_profit > 0 && min_weight_ratio < 1e10) ? 1 : 0;
+
+    return score;
+}
+```

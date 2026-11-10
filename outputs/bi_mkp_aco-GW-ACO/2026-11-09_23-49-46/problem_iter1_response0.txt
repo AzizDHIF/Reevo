@@ -1,0 +1,24 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0;
+    double total_weight = 0;
+    int valid_neighbors = 0;
+
+    for (int j = 0; j < dimension; j++) {
+        double weight_fraction = weights[j][voisinage[index_item]] / capacity[j];
+        if (weight_fraction > 0) {
+            h += weight_fraction;
+            total_weight += weights[j][voisinage[index_item]];
+            valid_neighbors++;
+        }
+    }
+
+    if (h == 0 || valid_neighbors == 0) {
+        return 0; // No promising element found
+    }
+
+    double profit_factor = profit[voisinage[index_item]] / (h * total_weight);
+    
+    return profit_factor > 1 ? profit_factor : 0; // Return 0 for unpromising elements
+}
+```

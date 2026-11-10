@@ -1,0 +1,39 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    // Constants and variables
+    int dimension = 2; // Example: For a 2D capacity, can be modified as needed
+    double score = 0.0;
+    double total_weight = 0.0;
+    
+    // Evaluate the profit of the current item
+    double current_profit = profit[voisinage[index_item]];
+    
+    // Loop through neighbors to evaluate potential
+    for (int i = 0; i < nb_voisinage; i++) {
+        int neighbor_index = voisinage[i];
+        double neighbor_profit = profit[neighbor_index];
+        
+        // Calculate the total weight for neighbors
+        for (int d = 0; d < dimension; d++) {
+            total_weight += weights[d][neighbor_index];
+        }
+        
+        // Check if the neighbor can be accommodated within capacity
+        int can_include = 1;
+        for (int d = 0; d < dimension; d++) {
+            if (total_weight + weights[d][voisinage[index_item]] > capacity[d]) {
+                can_include = 0;
+                break;
+            }
+        }
+        
+        // Update score based on profitability and feasibility
+        if (can_include) {
+            score += (current_profit + neighbor_profit);
+        }
+    }
+    
+    // Normalizing score based on the number of neighbors
+    return score / (nb_voisinage > 0 ? nb_voisinage : 1);
+}
+```

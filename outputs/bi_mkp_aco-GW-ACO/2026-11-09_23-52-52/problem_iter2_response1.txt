@@ -1,0 +1,25 @@
+```c
+double heuristic_v2(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    int dimension = sizeof(weights) / sizeof(weights[0]); // assume weights is provided in a correct size
+    double weighted_profit = 0.0;
+    double total_weight = 0.0;
+    double scaling_factor = 1.0;
+
+    for (int i = 0; i < dimension; i++) {
+        double item_weight = weights[voisinage[index_item]][i];
+        if (item_weight <= capacity[i]) {
+            total_weight += item_weight;
+        }
+        // Adjust scaling_factor based on remaining capacity
+        scaling_factor *= capacity[i] > 0 ? 1.0 : 0.5; 
+    }
+
+    if (total_weight > 0) {
+        weighted_profit = profit[voisinage[index_item]] * scaling_factor / total_weight;
+    } else {
+        weighted_profit = -1.0; // penalize infeasible items
+    }
+
+    return weighted_profit;
+}
+```
