@@ -180,3 +180,5 @@ results*.txt
 Weight*.exe
 plot_generator
 brouillon.py
+#outputs
+outputs/*

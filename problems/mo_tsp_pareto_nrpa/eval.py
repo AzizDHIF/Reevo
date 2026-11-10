@@ -21,27 +21,23 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-
+nb_seeds=1
 HERE = Path(__file__).resolve().parent   # C:\Reevo\problems\mo_tsp
 
 
 train_dataset_config={
             "dataset_0_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 1},
             "dataset_1_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 2},
-            "dataset_2_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 3},
-            "dataset_3_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 4},
-            "dataset_4_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 5}}
+            "dataset_2_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 3}}
+        
 val_dataset_config={
                 "dataset_0_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 6},
                 "dataset_1_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 7},
                 "dataset_2_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 8},
-                "dataset_3_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 9},
-                "dataset_4_24_cities": {"n_cities": 24, "n_objectives": 2, "seed": 10},
                 "dataset_0_32_cities": {"n_cities": 32, "n_objectives": 2, "seed": 11},
                 "dataset_1_32_cities": {"n_cities": 32, "n_objectives": 2, "seed": 12},
-                "dataset_2_32_cities": {"n_cities": 32, "n_objectives": 2, "seed": 13},
-                "dataset_3_32_cities": {"n_cities": 32, "n_objectives": 2, "seed": 14},
-                "dataset_4_32_cities": {"n_cities": 32, "n_objectives": 2, "seed": 15}}
+                "dataset_2_32_cities": {"n_cities": 32, "n_objectives": 2, "seed": 13}}
+               
 
 heuristic_path=r"C:\pareto-nrpa\search_spaces\bias.py"
 
@@ -64,18 +60,20 @@ if __name__ == "__main__":
             vider_dossier(os.path.join(WORK_DIR,id_response))
 
             #result files 
-            pareto_set_dirs=[os.path.join(WORK_DIR,f"{id_response}\\pareto_set\\pareto_sets_dataset_{i}") for i in range(5)]
-            pareto_set_results=[(os.path.join(i,f"pareto_{j}")) for i in pareto_set_dirs for j in [1,2,3]]
-            pareto_ref_files=[os.path.join(WORK_DIR,rf"dataset\mood_train_dataset\ref_dataset_{i}_24_cities\final_pareto_file.txt_dat") for i in [0,1,2,3,4]]
+            pareto_set_dirs=[os.path.join(WORK_DIR,f"{id_response}\\pareto_set\\pareto_sets_dataset_{i}") for i in range(3)]
+            train_results=[(os.path.join(i,f"final_pareto.txt_dat")) for i in pareto_set_dirs]
+            pareto_ref_files=[os.path.join(WORK_DIR,rf"dataset\mood_train_dataset\ref_dataset_{i}_24_cities\final_pareto_file.txt_dat") for i in [0,1,2]]
             os.makedirs(os.path.join(WORK_DIR,id_response), exist_ok=True)
+            for pareto_dir in pareto_set_dirs:
+                os.makedirs(pareto_dir, exist_ok=True)
             
             #écriture de l'heuristique
 
-            write_heuristic("python",os.path.join(WORK_DIR,"gpt.py"),heuristic_path)
+            write_heuristic(os.path.join(WORK_DIR,"gpt.py"),heuristic_path)
            
             #lancer pareto_nrpa sur les datasets du train
             print("[*] Running Pareto-NRPA on training datasets...")
-            for seed in [1,2,3]:
+            for seed in range(1, nb_seeds + 1):
                 for dataset_info,pareto_dir in zip(dataset_config.values(),pareto_set_dirs):
                     run_pareto_nrpa(HERE,pareto_dir,dataset_info,seed)
            
@@ -85,15 +83,15 @@ if __name__ == "__main__":
             #concaténer les sets de pareto extraits pour chaque dataset
 
             for pareto_dir in pareto_set_dirs:
-                concatenate_pareto_sets(WORK_DIR,pareto_dir,3)
+                concatenate_pareto_sets(WORK_DIR,pareto_dir,nb_seeds)
                       
             print("[*] Calculating  hypervolume and epsilon...")
             #calcul des deux métriques epsilon et hypervolume
             
             ##hypervolume
-            mean_hypervolume=calculate_meanHypervolume(WORK_DIR,pareto_set_results)
+            mean_hypervolume=calculate_meanHypervolume(WORK_DIR,train_results)
             ##epsilon
-            mean_epsilon=calculate_meanEpsilon(WORK_DIR,pareto_set_results,pareto_ref_files)
+            mean_epsilon=calculate_meanEpsilon(WORK_DIR,train_results,pareto_ref_files)
             metric=sys.argv[3]
             assert metric in ["hypervolume","epsilon"]
             elapsed_train = time.perf_counter() - start_time_train
@@ -114,6 +112,7 @@ if __name__ == "__main__":
             #Supprimer les dossiers de sets de pareto temporaire
             delete_folder(os.path.join(WORK_DIR,"runs"))
             delete_folder(os.path.join(WORK_DIR,"outputs"))
+            delete_folder(os.path.join(WORK_DIR,id_response))
       
 
            
@@ -126,19 +125,22 @@ if __name__ == "__main__":
             os.makedirs(os.path.join(WORK_DIR,"pareto_set_val"), exist_ok=True)
             from itertools import product
       
-            val_pareto_ref_files_24_cities=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_24_cities\\final_pareto_file.txt_dat") for i in range(5)]
-            val_pareto_ref_files_32_cities=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_32_cities\\final_pareto_file.txt_dat") for i in range(5)]
-            pareto_set_dirs=[os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_{j}_cities") for j in [24,32] for i in range(5) ]
-            val_results=[(os.path.join(i,f"final_pareto_txt_dat")) for i in pareto_set_dirs ]
-            val_results_24_cities= [os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_24_cities") for i in range(5)] 
-            val_results_32_cities= [os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_32_cities") for i in range(5)]
+            val_pareto_ref_files_24_cities=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_24_cities\\final_pareto_file.txt_dat") for i in range(3)]
+            val_pareto_ref_files_32_cities=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_32_cities\\final_pareto_file.txt_dat") for i in range(3)]
+            pareto_set_dirs=[os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_{j}_cities") for j in [24,32] for i in range(3) ]
+            val_results=[(os.path.join(i,f"final_pareto.txt_dat")) for i in pareto_set_dirs ]
+            val_results_24_cities= [os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_24_cities") for i in range(3)] 
+            val_results_32_cities= [os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_32_cities") for i in range(3)]
+            
+            for pareto_dir in pareto_set_dirs:
+                            os.makedirs(pareto_dir, exist_ok=True)
             #écriture de l'heuristique
-            write_heuristic("python",os.path.join(WORK_DIR,"gpt.py"),heuristic_path)
+            write_heuristic(os.path.join(WORK_DIR,"gpt.py"),heuristic_path)
             
             
             print("[*] Running Pareto_NRPA on EVAL datasets...")
          
-            for seed in [1,2,3]:
+            for seed in range(1,nb_seeds+1):
                 for dataset_info,pareto_dir in zip(dataset_config.values(),pareto_set_dirs):
                         run_pareto_nrpa(HERE,pareto_dir,dataset_info,seed)
 
@@ -147,7 +149,7 @@ if __name__ == "__main__":
             #concaténer les sets de pareto extraits pour chaque dataset
 
             for pareto_dir in pareto_set_dirs:
-                concatenate_pareto_sets(WORK_DIR,pareto_dir,3)
+                concatenate_pareto_sets(WORK_DIR,pareto_dir,nb_seeds)
             
             print("[*] Calculating  hypervolume and epsilon...")
             #calcul des deux métriques epsilon et hypervolume

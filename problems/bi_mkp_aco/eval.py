@@ -57,7 +57,7 @@ if __name__ == "__main__":
             print("[*] compiling ... ")
             
             
-            write_heuristic("c",os.path.join(WORK_DIR,"gpt.c"),os.path.join(WORK_DIR,"gpt.c"))
+            write_heuristic(os.path.join(WORK_DIR,"gpt.c"),os.path.join(WORK_DIR,"gpt.c"))
 
             compile(WORK_DIR,"WeightACO.c",f"WeightACO_train_100items_{id_response}.exe")
 
@@ -171,7 +171,7 @@ if __name__ == "__main__":
         
                 for i in range(5):
                     print(f"[*] Compiling WeightACO.c")
-                    write_heuristic("c",os.path.join(WORK_DIR,"gpt.c"),os.path.join(WORK_DIR,"gpt.c"))
+                    write_heuristic(os.path.join(WORK_DIR,"gpt.c"),os.path.join(WORK_DIR,"gpt.c"))
 
                     compile(WORK_DIR,f"WeightACO.c",f"WeightACO_eval_{nb_items}items.exe") 
                     run_aco(WORK_DIR,f"WeightACO_eval_{nb_items}items",args=[f"dataset\\mood_val_dataset\\dataset_{i}_instance_{nb_items}_items_2_objectifs.txt"])

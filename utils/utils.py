@@ -23,6 +23,7 @@ func_signature = None
 possible_func_names = None
 coding_language = None
 HEADER_RULES = {}
+obj_type=None
 header = ""   # utilisé par write_heuristic en Python
 
 C_HEADER_RULES = {
@@ -52,11 +53,12 @@ PYTHON_HEADER_RULES = {
 
 def init_config(cfg):
     """À appeler une fois depuis main.py, avec la config Hydra."""
-    global func_name, func_signature, possible_func_names, coding_language, HEADER_RULES
+    global func_name, func_signature, possible_func_names, coding_language, HEADER_RULES, obj_type
     func_name = cfg.problem.func_name
     func_signature = cfg.problem.func_signature
     possible_func_names = cfg.problem.possible_func_names
     coding_language = cfg.problem.coding_language
+    obj_type = cfg.problem.obj_type
     HEADER_RULES = C_HEADER_RULES if coding_language == "c" else PYTHON_HEADER_RULES
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -87,9 +89,9 @@ def print_hyperlink(path, text=None):
     full_path = f"file://{os.path.abspath(path)}"
     return f"\033]8;;{full_path}\033\\{text}\033]8;;\033\\"
 
-def write_heuristic(coding_language,input_txt_path: str, output_c_path: str) -> None:
+def write_heuristic(input_txt_path: str, output_path: str) -> None:
 
-    if coding_language == "C":
+    if coding_language == "c":
         with open(input_txt_path, 'r', encoding='utf-8', errors='replace') as f:
             content = f.read()
 
@@ -104,11 +106,13 @@ def write_heuristic(coding_language,input_txt_path: str, output_c_path: str) -> 
         if '#include "HBACO.h"\n' not in new_content:
                 new_content = '#include "HBACO.h"\n' + new_content
         
-        with open(output_c_path, 'w', encoding='utf-8') as f:
+        with open(output_path, 'w', encoding='utf-8') as f:
             f.write(new_content)
-    if coding_language == "Python":
+
+
+    if coding_language == "python":
         input_txt_path = Path(input_txt_path)
-        output_c_path = Path(output_c_path)
+        output_path = Path(output_path)
 
         content = input_txt_path.read_text(encoding="utf-8", errors="replace")
 
@@ -126,10 +130,10 @@ def write_heuristic(coding_language,input_txt_path: str, output_c_path: str) -> 
         if include_line not in new_content:
             new_content = include_line + new_content
 
-        output_c_path.parent.mkdir(parents=True, exist_ok=True)
-        output_c_path.write_text(new_content, encoding="utf-8")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(new_content, encoding="utf-8")
 
-        return output_c_path
+    return output_path
 
 
 
@@ -205,7 +209,10 @@ def extraire_pareto_sets(fichier_entree, dossier_sortie,n_dim):
             parties = ligne.split()
             if len(parties) == n_dim:
                 try:
-                    parties_negatives=[-1*float(x) for x in parties]
+                    if obj_type=="min":
+                        parties_negatives=[float(x) for x in parties]
+                    else:
+                        parties_negatives=[-1*float(x) for x in parties]
                     ligne_negative = "\t".join(str(v) for v in parties_negatives)
 
                     fichier_sortie.write(ligne_negative + "\n")
@@ -219,7 +226,7 @@ def extraire_pareto_sets(fichier_entree, dossier_sortie,n_dim):
 
 
 def filter_code(code_string):
-    if coding_language == "C":
+    if coding_language == "c":
         
         """Remove lines containing signature and include statements."""
         lines = code_string.split('\n')
@@ -243,7 +250,7 @@ def filter_code(code_string):
 
         return '\n'.join(filtered_lines)
 
-    if coding_language == "Python":
+    if coding_language == "python":
         """Remove lines containing signature and import statements."""
         lines = code_string.split('\n')
         lines=[l.strip() for l in lines]
@@ -266,7 +273,7 @@ def filter_code(code_string):
 
 
 
-def concatenate_pareto_sets(WORK_DIR,pareto_dir,nb_pareto_files,):
+def concatenate_pareto_sets(WORK_DIR,pareto_dir,nb_pareto_files):
     executable=os.path.join(WORK_DIR,"nondominated")
     result_file = os.path.join(pareto_dir, "final_pareto.txt")
 
@@ -437,10 +444,13 @@ def csv_to_pareto_txt(csv_path, txt_path=None):
     print(f"{len(df)} points written to {txt_path}")
     return txt_path
 def run_pareto_nrpa(HERE,path_pareto_dir,dataset_info,search_seed):
+
+    
+
     subprocess.run(
     [
         r"C:\pareto-nrpa\env\Scripts\python.exe", r"C:\pareto-nrpa\run\main.py",
-        "problem=mo_tsp_pareto_nrpa",
+        "problem=mo_tsp",
         f"problem.n_cities={dataset_info['n_cities']}",
         f"problem.n_objectives={dataset_info['n_objectives']}",
         f"seed={dataset_info['seed']}",
@@ -449,7 +459,7 @@ def run_pareto_nrpa(HERE,path_pareto_dir,dataset_info,search_seed):
     check=True,
     cwd=HERE,
     )
-    csv_to_pareto_txt(HERE / "runs" / "pareto_nrpa" / "results.csv", path_pareto_dir / f"pareto_{search_seed}.txt")
+    csv_to_pareto_txt(Path(HERE) / "runs" / "pareto_nrpa" / "results.csv", Path(path_pareto_dir) / f"pareto_{search_seed}.txt")
     delete_folder(HERE / "runs" )
 
 
@@ -604,6 +614,7 @@ def kill_exe(exe_name):
 
 
 def extract_code_from_generator(coding_language,content):
+    assert coding_language in ["c", "python"], "coding_language must be 'c' or 'python'"
     if coding_language=="c":
 
         """Extract C heuristic function from the response of the code generator."""
@@ -653,6 +664,7 @@ def extract_code_from_generator(coding_language,content):
         if '#include "HBACO.h"\n' not in code_string:
             code_string = '#include "HBACO.h"\n' + code_string
         return code_string
+    
     if coding_language == "python":
 
         """Extract Python heuristic function from the response of the code generator."""
@@ -675,7 +687,7 @@ def extract_code_from_generator(coding_language,content):
             for i, line in enumerate(lines):
 
                 # Detect the beginning of the heuristic function
-                if re.match(r'^\s*def\s+' + re.escape(func_signature) + r'\s*\(', line):
+                if func_signature in line:
                     start = i
                     break
 

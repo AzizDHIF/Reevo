@@ -1,22 +1,20 @@
 #include "HBACO.h"
 double heuristic(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
-double h = 0;
-double total_profit = 0;
+// O(dimension) only, no loops over NBITEMS, no sorting, no dynamic allocation, no recursion.
 
-for (int j = 0; j < dimension; j++) {
-if (weights[j][voisinage[index_item]] <= capacity[j]) {
-total_profit += profit[voisinage[index_item]];
-h += weights[j][voisinage[index_item]] / capacity[j];
-} else {
-total_profit = 0; // Sparsify to zero if constraint is violated
-h = 0;            // No promising elements
+int dimension = sizeof(capacity) / sizeof(capacity[0]); // Assume dimension is known through capacity array length
+double total_profit = profit[voisinage[index_item]];
+double weight_contribution = 0.0;
+int is_feasible = 1; // To check feasibility
+
+for (int d = 0; d < dimension; d++) {
+weight_contribution += weights[voisinage[index_item]][d]; // Get the weight of the item in each dimension
+if (weight_contribution > capacity[d]) {
+is_feasible = 0; // If any weight exceeds capacity, mark as infeasible
 break;
 }
 }
 
-if (h == 0) {
-return 0; // indicating unpromising selection
-}
-
-return (total_profit / h) * (1 + 0.1 * (1 - (total_profit / (total_profit + 1)))); // Champion influence on profitability
+// If the item is feasible, return the profit; otherwise return a negative value indicating infeasibility
+return is_feasible ? total_profit : -1.0;
 }
