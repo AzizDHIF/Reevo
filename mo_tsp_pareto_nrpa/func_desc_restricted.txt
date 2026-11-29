@@ -1,0 +1,4 @@
+Suppose distance_matrices is an np.ndarray of size (number_of_objectives, number_of_cities, number_of_cities) and distance_matrices[k][i][j] indicates the cost of the edge i->j for the objective k, state is an int indicating the index in the matrix distance_matrices of the current city, move is an int indicating the index in the matrix distance_matrices of another city.
+"bias(distance_matrices, state, move)" is a float indicating how promising it is to include the city of index "move" to the solution.
+There are three parameters given: distance_matrices, state and move.
+Constrain the LLM explicitly: state the required complexity bound (e.g. "no embedded loops, no sorting, no dynamic allocation, no recursion")

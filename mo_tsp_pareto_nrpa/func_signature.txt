@@ -1,0 +1,2 @@
+def bias(distance_matrices: np.ndarray, state: int, move: int) -> float:
+

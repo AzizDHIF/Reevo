@@ -1,0 +1,4 @@
+def bias(distance_matrices, state, move):
+    D = np.mean(distance_matrices, axis=0)
+    D = D / D.max()
+    return -10 * D[state][move]

@@ -9,22 +9,22 @@ from turtle import pd
 import os
 import sys
 import cfg
-# utils/utils.py
+
 import subprocess, logging, re, shutil, time, os, sys
 from pathlib import Path
 import hydra
-import pandas as pd   # (et non "from turtle import pd")
+import pandas as pd   
 
 logging.basicConfig(level=logging.INFO)
 
-# Variables globales remplies par init_config()
+
 func_name = None
 func_signature = None
 possible_func_names = None
 coding_language = None
 HEADER_RULES = {}
 obj_type=None
-header = ""   # utilisé par write_heuristic en Python
+
 
 C_HEADER_RULES = {
     'math.h': ['sqrt', 'pow', 'fabs', 'ceil', 'floor', 'fmod', 'exp', 'log',
@@ -88,56 +88,6 @@ def print_hyperlink(path, text=None):
     text = text or path
     full_path = f"file://{os.path.abspath(path)}"
     return f"\033]8;;{full_path}\033\\{text}\033]8;;\033\\"
-
-def write_heuristic(input_txt_path: str, output_path: str) -> None:
-
-    if coding_language == "c":
-        with open(input_txt_path, 'r', encoding='utf-8', errors='replace') as f:
-            content = f.read()
-
-        # Construit un pattern qui matche n'importe quel nom de la liste
-        pattern = r'\b(' + '|'.join(re.escape(name) for name in possible_func_names) + r')\b'
-        
-        new_content, count = re.subn(pattern, func_name, content)
-        if count == 0:
-            raise ValueError(
-                f"Aucun nom de fonction parmi {possible_func_names} trouvé dans '{input_txt_path}'"
-            )
-        if '#include "HBACO.h"\n' not in new_content:
-                new_content = '#include "HBACO.h"\n' + new_content
-        
-        with open(output_path, 'w', encoding='utf-8') as f:
-            f.write(new_content)
-
-
-    if coding_language == "python":
-        input_txt_path = Path(input_txt_path)
-        output_path = Path(output_path)
-
-        content = input_txt_path.read_text(encoding="utf-8", errors="replace")
-
-        # Pattern qui matche n'importe quel nom de la liste (mot entier)
-        pattern = r"\b(" + "|".join(re.escape(name) for name in possible_func_names) + r")\b"
-
-        new_content, count = re.subn(pattern, func_name, content)
-        if count == 0:
-            raise ValueError(
-                f"Aucun nom de fonction parmi {possible_func_names} "
-                f"trouvé dans '{input_txt_path}'"
-            )
-
-        include_line = header + "\n"
-        if include_line not in new_content:
-            new_content = include_line + new_content
-
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(new_content, encoding="utf-8")
-
-    return output_path
-
-
-
-
 
 def compile(WORK_DIR,c_file_name,exe_file_name):
     run_cmd = ["gcc", c_file_name, "gpt.c", "-o", exe_file_name]
@@ -443,7 +393,43 @@ def csv_to_pareto_txt(csv_path, txt_path=None):
 
     print(f"{len(df)} points written to {txt_path}")
     return txt_path
-def run_pareto_nrpa(HERE,path_pareto_dir,dataset_info,search_seed):
+PARETO_PY = r"C:\pareto-nrpa\env\Scripts\python.exe"
+PARETO_SRC = Path(r"C:\pareto-nrpa")
+WORKERS_ROOT = Path(r"C:\pareto-nrpa_workers")
+
+def prepare_worker_repo(worker_id):
+    dst = WORKERS_ROOT / f"w{worker_id}"
+    if not dst.exists():
+        WORKERS_ROOT.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(
+            PARETO_SRC, dst,
+            ignore=shutil.ignore_patterns("env", ".git", "runs", "outputs", "__pycache__"),
+        )
+    return dst
+
+def delete_worker_repo(worker_id):
+    dst = WORKERS_ROOT / f"w{worker_id}"
+    robust_remove(dst)
+
+
+def run_pareto_nrpa(run_dir, repo_dir, path_pareto_dir, dataset_info, search_seed):
+    run_dir, repo_dir = Path(run_dir), Path(repo_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [PARETO_PY, "-B", str(repo_dir / "run" / "main.py"),
+         "problem=mo_tsp",
+         f"problem.n_cities={dataset_info['n_cities']}",
+         f"problem.n_objectives={dataset_info['n_objectives']}",
+         f"seed={dataset_info['seed']}",
+         f"seed_search={search_seed}"],
+        check=True,
+        cwd=run_dir,
+    )
+    csv_to_pareto_txt(run_dir / "runs" / "pareto_nrpa" / "results.csv",
+                      Path(path_pareto_dir) / f"pareto_{search_seed}.txt")
+    delete_folder(run_dir / "runs")
+
+def classical_run_pareto_nrpa(HERE,path_pareto_dir,dataset_info,search_seed): #run_pareto_nrpa but without worker repo
 
     
 
@@ -574,10 +560,12 @@ def filter_traceback(s):
 
 def block_until_running(stdout_filepath, log_status=False, iter_num=-1, response_id=-1):
     # Ensure that the evaluation has started before moving on
+    
     while True:
         log = file_to_string(stdout_filepath)
-    
-        if "[*] Running ACO on training datasets..." in log:
+
+       
+        if "[*] Running Pareto-NRPA on training datasets..." in log or "[*] Running ACO on training datasets..." in log:
     
             if log_status and "Traceback" in log:
                 logging.info(f"Iteration {iter_num}: Code Run {response_id} execution error!")
@@ -719,7 +707,24 @@ def extract_code_from_generator(coding_language,content):
                 code_string = rename_heuristic(code_string)
 
         if code_string is None:
-            return None
+                    return None
+        # 4. Ajoute les imports nécessaires (détection par mot entier)
+        
+        needed_headers = []
+        for header_line, symbols in HEADER_RULES.items():
+            # n'ajoute pas l'import s'il est déjà présent dans le code
+            if header_line in code_string:
+                continue
+            for symbol in symbols:
+                if re.search(r'\b' + re.escape(symbol) + r'\b', code_string):
+                    needed_headers.append(header_line)
+                    break  # un seul symbole trouvé suffit pour ajouter cet import
+
+        imports = '\n'.join(needed_headers)
+        code_string = (imports + '\n\n' if imports else '') + code_string
+
+
+      
 
         return code_string
 

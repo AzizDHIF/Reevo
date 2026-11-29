@@ -2,7 +2,7 @@ import logging
 from typing import Optional
 from .openai import OpenAIClient
 import os
-
+import yaml
 logger = logging.getLogger(__name__)
 
 class LlamaAPIClient(OpenAIClient):
@@ -14,13 +14,21 @@ class LlamaAPIClient(OpenAIClient):
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
     ) -> None:
-        if api_key is None:
-            api_key = os.getenv("LLAMA_API_KEY", None)
-            assert api_key, "Please provide llama API key via environment variable LLAMA_API_KEY"
-        base_url = base_url or "https://api.llama-api.com"
+      
+       
 
         super().__init__(model, temperature, base_url, api_key)
-    
+        if self.api_key_path:
+                with open(self.api_key_path, "r") as f:
+                    api_key = yaml.safe_load(f)["api_0_groq"]
+    def _switch_api_key(self):
+        with self._api_key_lock:
+            self.current_api_key_index += 1
+            new_index = self.current_api_key_index % 5
+            logging.info(f"Switching to API key index: {new_index}")
+            new_key = yaml.safe_load(open(self.api_key_path, "r"))[f"api_{new_index}_groq"]
+           
+            self.client = self.ClientClass(api_key=new_key, base_url=self.base_url)
     def _chat_completion_api(self, messages: list[dict], temperature: float, n: int = 1):
         choices = []
         for _ in range(n):

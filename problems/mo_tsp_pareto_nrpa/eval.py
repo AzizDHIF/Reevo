@@ -39,7 +39,6 @@ val_dataset_config={
                 "dataset_2_32_cities": {"n_cities": 32, "n_objectives": 2, "seed": 13}}
                
 
-heuristic_path=r"C:\pareto-nrpa\search_spaces\bias.py"
 
 if __name__ == "__main__":
     print("[*] Running ...")
@@ -51,31 +50,38 @@ if __name__ == "__main__":
     print(f"[*] Mood: {mood}")
     assert mood in ["train", "val","final_val"]
 
+  
 
     if mood == 'train':
 
         try:
+            RESPONSE_ID = sys.argv[1]     
+            delete_worker_repo(RESPONSE_ID)                 # "-1" en mode val, ce qui donne le worker w-1
+            REPO_DIR = prepare_worker_repo(RESPONSE_ID)    # copie une seule fois, puis réutilisée
+            heuristic_path = REPO_DIR / "search_spaces" / "bias.py"
+            RUN_WORK = Path(WORK_DIR) / f"run_{RESPONSE_ID}"
+            id_response_folder = f"results_individual_{RESPONSE_ID}"
             start_time_train=time.perf_counter()
-            id_response=f"results_individual_{sys.argv[1]}"
-            vider_dossier(os.path.join(WORK_DIR,id_response))
-
+            
+            vider_dossier(os.path.join(WORK_DIR,id_response_folder))
+            
             #result files 
-            pareto_set_dirs=[os.path.join(WORK_DIR,f"{id_response}\\pareto_set\\pareto_sets_dataset_{i}") for i in range(3)]
+            pareto_set_dirs=[os.path.join(WORK_DIR,f"{id_response_folder}\\pareto_set\\pareto_sets_dataset_{i}") for i in range(3)]
             train_results=[(os.path.join(i,f"final_pareto.txt_dat")) for i in pareto_set_dirs]
             pareto_ref_files=[os.path.join(WORK_DIR,rf"dataset\mood_train_dataset\ref_dataset_{i}_24_cities\final_pareto_file.txt_dat") for i in [0,1,2]]
-            os.makedirs(os.path.join(WORK_DIR,id_response), exist_ok=True)
+            os.makedirs(os.path.join(WORK_DIR,id_response_folder), exist_ok=True)
             for pareto_dir in pareto_set_dirs:
                 os.makedirs(pareto_dir, exist_ok=True)
             
             #écriture de l'heuristique
 
-            write_heuristic(os.path.join(WORK_DIR,"gpt.py"),heuristic_path)
+            shutil.copyfile(os.path.join(WORK_DIR, "gpt.py"), heuristic_path)
            
             #lancer pareto_nrpa sur les datasets du train
             print("[*] Running Pareto-NRPA on training datasets...")
             for seed in range(1, nb_seeds + 1):
                 for dataset_info,pareto_dir in zip(dataset_config.values(),pareto_set_dirs):
-                    run_pareto_nrpa(HERE,pareto_dir,dataset_info,seed)
+                    run_pareto_nrpa(RUN_WORK, REPO_DIR, pareto_dir, dataset_info, seed)
            
                 
             
@@ -112,14 +118,17 @@ if __name__ == "__main__":
             #Supprimer les dossiers de sets de pareto temporaire
             delete_folder(os.path.join(WORK_DIR,"runs"))
             delete_folder(os.path.join(WORK_DIR,"outputs"))
-            delete_folder(os.path.join(WORK_DIR,id_response))
-      
+            delete_folder(RUN_WORK)
+            delete_folder(os.path.join(WORK_DIR, id_response_folder))
+            delete_worker_repo(RESPONSE_ID)
 
            
 
             
     elif mood == 'val':
         try:
+            # À supprimer
+            heuristic_path=r"C:\pareto-nrpa\search_spaces\bias.py"
             start_time_eval = time.perf_counter() 
             logging.info(f"[*] Evaluating ...")
             os.makedirs(os.path.join(WORK_DIR,"pareto_set_val"), exist_ok=True)
@@ -135,14 +144,14 @@ if __name__ == "__main__":
             for pareto_dir in pareto_set_dirs:
                             os.makedirs(pareto_dir, exist_ok=True)
             #écriture de l'heuristique
-            write_heuristic(os.path.join(WORK_DIR,"gpt.py"),heuristic_path)
+            shutil.copyfile(os.path.join(WORK_DIR, "gpt.py"), heuristic_path)
             
             
             print("[*] Running Pareto_NRPA on EVAL datasets...")
          
             for seed in range(1,nb_seeds+1):
                 for dataset_info,pareto_dir in zip(dataset_config.values(),pareto_set_dirs):
-                        run_pareto_nrpa(HERE,pareto_dir,dataset_info,seed)
+                        classical_run_pareto_nrpa(HERE,pareto_dir,dataset_info,seed)
 
 
             print("[*] Concatenating Pareto sets and filtering with nondominated.exe...")
