@@ -211,11 +211,13 @@ class ReEvo:
             except subprocess.TimeoutExpired as e:
                 logging.info(f"Error for response_id {response_id}: {e}")
                 population[response_id] = self.mark_invalid_individual(population[response_id], str(e))
-                inner_run.kill()
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(inner_run.pid)],
-                capture_output=True)
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(inner_run.pid)], capture_output=True)
+                try:
+                    inner_run.kill()
+                except Exception:
+                    pass
+                inner_run.wait()
                 cleanup_individual(work_dir=f"{self.root_dir}/problems/{self.problem}", response_id=response_id)
-                
                 continue
 
             individual = population[response_id]
@@ -250,7 +252,7 @@ class ReEvo:
         logging.debug(f"Iteration {self.iteration}: Processing Code Run {response_id}")
         
         with open(self.output_file, 'w',encoding="utf-8",errors="replace") as file:
-            file.writelines(extract_code_from_generator(self.coding_language, individual["code"]) + '\n')
+            file.writelines( individual["code"] + '\n')
 
         # Execute the python file with flags
         with open(individual["stdout_filepath"], 'w',encoding="utf-8",errors="replace") as f:

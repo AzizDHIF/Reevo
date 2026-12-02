@@ -67,14 +67,15 @@ def main(cfg):
     # Run validation and redirect stdout to a file "best_code_overall_stdout.txt"
     output_file = f"{ROOT_DIR}/problems/{cfg.problem.problem_name}/gpt.c" if cfg.problem.coding_language == "c" else f"{ROOT_DIR}/problems/{cfg.problem.problem_name}/gpt.py"
     with open(output_file, 'w', encoding="utf-8", errors="replace") as file:
-        file.writelines(extract_code_from_generator(cfg.problem.coding_language, best_code_overall) + '\n')
+        file.writelines( best_code_overall + '\n')
     test_script = f"{ROOT_DIR}/problems/{cfg.problem.problem_name}/eval.py"
     test_script_stdout = "best_code_overall_val_stdout.txt"
     logging.info(f"Running validation script...: {print_hyperlink(test_script)}")
     start_time_eval = time.perf_counter() 
 
     with open(test_script_stdout, 'w', encoding="utf-8", errors="replace") as stdout:
-        subprocess.run([sys.executable, test_script, "-1", "val"], stdout=stdout, env=env)
+        subprocess.run([sys.executable, "-u", test_script, "-1", "val"],
+               stdout=stdout, stderr=subprocess.STDOUT, env=env)
     elapsed_eval = time.perf_counter() - start_time_eval  # <-- fin du chrono
     logging.info(f"execution time for evaluation : {elapsed_eval:.2f} seconds ({elapsed_eval/60:.2f} minutes)")
     logging.info(f"Validation script finished. Results are saved in {print_hyperlink(test_script_stdout)}.")

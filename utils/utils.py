@@ -371,13 +371,6 @@ def calculate_meanEpsilon(WORK_DIR,files, pareto_ref_files):
 
     return mean 
 
-def delete_folder(folder_path):
-    if os.path.isdir(folder_path):
-        shutil.rmtree(folder_path)
-
-def delete_file(file_path):
-    if os.path.isfile(file_path):
-        os.remove(file_path)
 
 def csv_to_pareto_txt(csv_path, txt_path=None):
     csv_path = Path(csv_path)
@@ -427,7 +420,7 @@ def run_pareto_nrpa(run_dir, repo_dir, path_pareto_dir, dataset_info, search_see
     )
     csv_to_pareto_txt(run_dir / "runs" / "pareto_nrpa" / "results.csv",
                       Path(path_pareto_dir) / f"pareto_{search_seed}.txt")
-    delete_folder(run_dir / "runs")
+    robust_remove(run_dir / "runs")
 
 def classical_run_pareto_nrpa(HERE,path_pareto_dir,dataset_info,search_seed): #run_pareto_nrpa but without worker repo
 
@@ -446,7 +439,7 @@ def classical_run_pareto_nrpa(HERE,path_pareto_dir,dataset_info,search_seed): #r
     cwd=HERE,
     )
     csv_to_pareto_txt(Path(HERE) / "runs" / "pareto_nrpa" / "results.csv", Path(path_pareto_dir) / f"pareto_{search_seed}.txt")
-    delete_folder(HERE / "runs" )
+    robust_remove(HERE / "runs" )
 
 
 def vider_dossier(dossier_path):

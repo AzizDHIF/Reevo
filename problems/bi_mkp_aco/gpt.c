@@ -1,24 +1,26 @@
 #include "HBACO.h"
-double heuristic(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit)
-{
-double h = 0.0;
-const double epsilon = 1e-10; // Small value to prevent division issues
-double promisingSum = 0.0;
+#include <stdlib.h>
+double heuristic(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
+    double h = 0.0;
+    double threshold = 0.01; // dynamic threshold to prune unpromising items
+    double total_weight = 0.0;
 
-// Check weight capacity early
-for (int j = 0; j < dimension; j++) {
-if (weights[j][voisinage[index_item]] > capacity[j]) {
-return 0.0; // Disqualified if limits are exceeded
-}
-h += weights[j][voisinage[index_item]] / (capacity[j] + epsilon);
-}
+    for (int j = 0; j < dimension; j++) {
+        double weight_contrib = weights[j][voisinage[index_item]] / (capacity[j] > 0 ? capacity[j] : 1);
+        // Normalize contribution and add if above threshold
+        if (weight_contrib > threshold) {
+            total_weight += weight_contrib;
+        }
+    }
 
-// If h is zero (no viable solutions), return zero
-if (h == 0.0) return 0.0;
+    // Early exit if total_weight is negligible
+    if (total_weight < threshold) {
+        return 0.0; // item is unpromising
+    }
 
-// More nuanced assessment of contribution
-promisingSum = profit[voisinage[index_item]] / h;
+    // Calculate normalized heuristic based on profit and total weight
+    h = profit[voisinage[index_item]] / total_weight;
 
-// Return promising contributions, ensuring meaningful thresholds
-return (promisingSum > 1.0 ? promisingSum : 0.0);
+    // Sparsify the heuristic by ensuring a minimum profit contribution
+    return h > threshold ? h : 0.0; // return 0.0 if not promising
 }

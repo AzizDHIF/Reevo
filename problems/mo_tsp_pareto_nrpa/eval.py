@@ -55,11 +55,13 @@ if __name__ == "__main__":
     if mood == 'train':
 
         try:
-            RESPONSE_ID = sys.argv[1]     
-            delete_worker_repo(RESPONSE_ID)                 # "-1" en mode val, ce qui donne le worker w-1
+            RESPONSE_ID = sys.argv[1]    
+            RUN_WORK = Path(WORK_DIR) / f"run_{RESPONSE_ID}" 
+            delete_worker_repo(RESPONSE_ID)  
+            robust_remove(RUN_WORK)               # "-1" en mode val, ce qui donne le worker w-1
             REPO_DIR = prepare_worker_repo(RESPONSE_ID)    # copie une seule fois, puis réutilisée
             heuristic_path = REPO_DIR / "search_spaces" / "bias.py"
-            RUN_WORK = Path(WORK_DIR) / f"run_{RESPONSE_ID}"
+            
             id_response_folder = f"results_individual_{RESPONSE_ID}"
             start_time_train=time.perf_counter()
             
@@ -116,10 +118,10 @@ if __name__ == "__main__":
 
         finally:
             #Supprimer les dossiers de sets de pareto temporaire
-            delete_folder(os.path.join(WORK_DIR,"runs"))
-            delete_folder(os.path.join(WORK_DIR,"outputs"))
-            delete_folder(RUN_WORK)
-            delete_folder(os.path.join(WORK_DIR, id_response_folder))
+            robust_remove(os.path.join(WORK_DIR,"runs"))
+            robust_remove(os.path.join(WORK_DIR,"outputs"))
+            robust_remove(RUN_WORK)
+            robust_remove(os.path.join(WORK_DIR, id_response_folder))
             delete_worker_repo(RESPONSE_ID)
 
            
@@ -138,9 +140,9 @@ if __name__ == "__main__":
             val_pareto_ref_files_32_cities=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_32_cities\\final_pareto_file.txt_dat") for i in range(3)]
             pareto_set_dirs=[os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_{j}_cities") for j in [24,32] for i in range(3) ]
             val_results=[(os.path.join(i,f"final_pareto.txt_dat")) for i in pareto_set_dirs ]
-            val_results_24_cities= [os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_24_cities") for i in range(3)] 
-            val_results_32_cities= [os.path.join(os.path.join(WORK_DIR,"pareto_set_val"),f"pareto_sets_dataset_{i}_32_cities") for i in range(3)]
             
+            val_results_24_cities = [os.path.join(d, "final_pareto.txt_dat") for d in pareto_set_dirs[:3]]
+            val_results_32_cities = [os.path.join(d, "final_pareto.txt_dat") for d in pareto_set_dirs[3:]]
             for pareto_dir in pareto_set_dirs:
                             os.makedirs(pareto_dir, exist_ok=True)
             #écriture de l'heuristique
@@ -193,11 +195,12 @@ if __name__ == "__main__":
             
             
         finally:
-            delete_folder(os.path.join(WORK_DIR, "pareto_set_val"))
-            delete_folder(os.path.join(WORK_DIR,"runs"))
-            delete_folder(os.path.join(WORK_DIR,"outputs"))
+             pass
+            #robust_remove(os.path.join(WORK_DIR, "pareto_set_val"))
+            #robust_remove(os.path.join(WORK_DIR,"runs"))
+            #robust_remove(os.path.join(WORK_DIR,"outputs"))
             
-            for i in range(20): # we assume the maximum pop ulation size is 20
+            #for i in range(20): # we assume the maximum pop ulation size is 20
                
-                delete_folder(os.path.join(WORK_DIR,f"results_individual_{i}"))
+                #robust_remove(os.path.join(WORK_DIR,f"results_individual_{i}"))
 

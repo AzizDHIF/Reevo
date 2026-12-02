@@ -106,13 +106,13 @@ if __name__ == "__main__":
             #Supprimer les dossiers de sets de pareto temporaire
             
             try:
-                delete_folder(os.path.join(WORK_DIR,f"{id_response}"))
+                robust_remove(os.path.join(WORK_DIR,f"{id_response}"))
             
             except Exception as e:
                 logging.warning(f"Failed to delete {id_response} :  {e}")
 
             try:
-                delete_file(os.path.join(WORK_DIR,f"WeightACO_train_100items_{id_response}.exe"))
+                robust_remove(os.path.join(WORK_DIR,f"WeightACO_train_100items_{id_response}.exe"))
             except Exception as e:
                     logging.warning(f"Failed to delete WeightACO_train_100items_{id_response}.exe: {e}")
 
@@ -226,21 +226,21 @@ if __name__ == "__main__":
         
         
         finally:
-            delete_folder(os.path.join(WORK_DIR, "pareto_set_val"))
+            robust_remove(os.path.join(WORK_DIR, "pareto_set_val"))
             for result_file,_ in val_aco_results:
-                try: delete_file(result_file)
+                try: robust_remove(result_file)
                 except Exception as e:
                     logging.warning(f"Failed to delete {result_file}: {e}")
 
             
             for nb_items in [100,300]:
                 try:
-                    delete_file(os.path.join(WORK_DIR,f"WeightACO_eval_{nb_items}items.exe"))
+                    robust_remove(os.path.join(WORK_DIR,f"WeightACO_eval_{nb_items}items.exe"))
                 except Exception as e:
                     logging.warning(f"Failed to delete WeightACO_eval_{nb_items}items.exe: {e}")
            
             for i in range(20): # we assume the maximum pop ulation size is 20
                
-                delete_folder(os.path.join(WORK_DIR,f"results_individual_{i}"))
-                delete_file(os.path.join(WORK_DIR,f"WeightACO_train_100items_results_individual_{i}.exe"))
+                robust_remove(os.path.join(WORK_DIR,f"results_individual_{i}"))
+                robust_remove(os.path.join(WORK_DIR,f"WeightACO_train_100items_results_individual_{i}.exe"))
 
