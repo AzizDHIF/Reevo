@@ -20,7 +20,7 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 
-
+nb_seeds=3
 if __name__ == "__main__":
     print("[*] Running ...")
     mood = sys.argv[2]
@@ -80,7 +80,7 @@ if __name__ == "__main__":
             #concaténer les sets de pareto extraits pour chaque dataset
 
             for pareto_dir in pareto_set_dirs:
-                concatenate_pareto_sets(WORK_DIR,pareto_dir,3)
+                concatenate_pareto_sets(WORK_DIR,pareto_dir,nb_seeds)
             
             print("[*] Calculating  hypervolume and epsilon...")
             #calcul des deux métriques epsilon et hypervolume
@@ -189,7 +189,7 @@ if __name__ == "__main__":
             #concaténer les sets de pareto extraits pour chaque dataset
 
             for _,pareto_dir in val_aco_results:
-                concatenate_pareto_sets(WORK_DIR,pareto_dir,3)
+                concatenate_pareto_sets(WORK_DIR,pareto_dir,nb_seeds)
             
             print("[*] Calculating  hypervolume and epsilon...")
             #calcul des deux métriques epsilon et hypervolume

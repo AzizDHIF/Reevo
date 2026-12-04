@@ -21,7 +21,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-nb_seeds=1
+nb_seeds=3
 HERE = Path(__file__).resolve().parent   # C:\Reevo\problems\mo_tsp
 
 
@@ -195,12 +195,12 @@ if __name__ == "__main__":
             
             
         finally:
-             pass
-            #robust_remove(os.path.join(WORK_DIR, "pareto_set_val"))
-            #robust_remove(os.path.join(WORK_DIR,"runs"))
-            #robust_remove(os.path.join(WORK_DIR,"outputs"))
             
-            #for i in range(20): # we assume the maximum pop ulation size is 20
+            robust_remove(os.path.join(WORK_DIR, "pareto_set_val"))
+            robust_remove(os.path.join(WORK_DIR,"runs"))
+            robust_remove(os.path.join(WORK_DIR,"outputs"))
+            
+            for i in range(20): # we assume the maximum population size is 20
                
-                #robust_remove(os.path.join(WORK_DIR,f"results_individual_{i}"))
+                robust_remove(os.path.join(WORK_DIR,f"results_individual_{i}"))
 

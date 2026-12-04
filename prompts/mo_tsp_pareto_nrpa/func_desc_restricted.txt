@@ -2,3 +2,4 @@ Suppose D is an np.ndarray of size (number_of_cities,number_of_cities) and D[i][
 "bias(D, state, move)" is a float indicating how promising it is to include the city of index "move" to the solution.
 There are three parameters given: D, state and move.
 Constrain the LLM explicitly: state the required complexity bound (e.g. "no embedded loops, no sorting, no dynamic allocation, no recursion")
+Respect this signature "def bias(D: np.ndarray, state: int, move: int) -> float:".

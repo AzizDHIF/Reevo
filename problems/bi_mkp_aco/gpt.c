@@ -1,26 +1,24 @@
 #include "HBACO.h"
-#include <stdlib.h>
 double heuristic(int index_item, double **weights, double *capacity, int nb_voisinage, int *voisinage, double *profit) {
     double h = 0.0;
-    double threshold = 0.01; // dynamic threshold to prune unpromising items
-    double total_weight = 0.0;
+    double total_profit = 0.0;
+    double rarity_factor = 1.0; // A factor to denote item scarcity
+    int feasible = 1;
+
+    // Incorporate rarity into the profit for more differentiation
+    double item_profit = profit[voisinage[index_item]] * rarity_factor;
 
     for (int j = 0; j < dimension; j++) {
-        double weight_contrib = weights[j][voisinage[index_item]] / (capacity[j] > 0 ? capacity[j] : 1);
-        // Normalize contribution and add if above threshold
-        if (weight_contrib > threshold) {
-            total_weight += weight_contrib;
+        if (weights[j][voisinage[index_item]] <= capacity[j]) {
+            h += weights[j][voisinage[index_item]] / capacity[j];
+            total_profit += item_profit;
+        } else {
+            feasible = 0; // Item violates capacity constraint
+            break;
         }
     }
 
-    // Early exit if total_weight is negligible
-    if (total_weight < threshold) {
-        return 0.0; // item is unpromising
-    }
-
-    // Calculate normalized heuristic based on profit and total weight
-    h = profit[voisinage[index_item]] / total_weight;
-
-    // Sparsify the heuristic by ensuring a minimum profit contribution
-    return h > threshold ? h : 0.0; // return 0.0 if not promising
+    // Apply heuristic and normalize profit; introduce a small penalty if exceeding capacity
+    double penalty_factor = feasible ? (1.0 - (h / dimension)) : 0.5; // Dynamic penalty based on contribution
+    return feasible ? (total_profit / (h + 1e-5)) * penalty_factor : 0; // +1e-5 to avoid division by zero
 }
