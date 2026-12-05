@@ -69,17 +69,19 @@ def generate_datasets(basepath = None):
     
    
     for mood, seed, problem_sizes,list_m in [
-        ('train', 1234, (100,),(2,)),
-        ('val',   3456, (100, 300, 500),(2,)),
-        ('test',  4567, (100, 250,  500, 750),(2,3,4)),
+        ('train', 5, (100,),(2,)),
+        ('val',   6, (100, 300, 500),(2,)),
+        
     ]:
-        np.random.seed(seed)
+        
         batch_size = 5 if mood == 'train' or mood == 'val' else 64
+        b=0
         for n in problem_sizes:
+            np.random.seed(seed+b)
             for m in list_m:
                 folderpath = os.path.join(basepath, f"mood_{mood}_dataset")
                 os.makedirs(folderpath, exist_ok=True)
                 generate_dataset(folderpath, n, m,m_objective=m, batch_size=batch_size)
-
+            b=b+1
 if __name__=="__main__":
     generate_datasets()
