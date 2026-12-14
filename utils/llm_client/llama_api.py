@@ -29,6 +29,7 @@ class LlamaAPIClient(OpenAIClient):
             new_key = yaml.safe_load(open(self.api_key_path, "r"))[f"api_{new_index}_groq"]
            
             self.client = self.ClientClass(api_key=new_key, base_url=self.base_url)
+            return True
     def _chat_completion_api(self, messages: list[dict], temperature: float, n: int = 1):
         choices = []
         for _ in range(n):

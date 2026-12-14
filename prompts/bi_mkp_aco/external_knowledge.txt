@@ -1,2 +1,3 @@
 - Try combining various factors to determine how promising it is to select an item.
-- Try sparsifying the heuristic by setting unpromising elements to zero.
+- To penalize an unpromising item, strongly reduce its score (e.g. multiply it by 0.01) instead of setting it to zero: the returned value must stay strictly positive.
+- Prefer reshaping the spread between candidates (exponent, log, rank) rather than eliminating items.

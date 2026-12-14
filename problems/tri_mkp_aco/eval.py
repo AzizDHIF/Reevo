@@ -24,6 +24,11 @@ nb_seeds=3
 if __name__ == "__main__":
     print("[*] Running ...")
     mood = sys.argv[2]
+    basic_heuristic = mood == "val for basic heuristic"  # mood est ensuite remplacé par "val"
+    if mood == "val for basic heuristic":
+        # écrire le seed heuristic dans gpt.c puis lancer l'évaluation en mode val
+        write_seed_heuristic(WORK_DIR, "gpt.c")
+        mood = "val"
 
     datasets = [
         "dataset\\mood_train_dataset\\dataset_0_instance_100_items_3_objectifs.txt",
@@ -35,14 +40,17 @@ if __name__ == "__main__":
     
     
     print(f"[*] Mood: {mood}")
-    assert mood in ["train", "val","final_val"]
+    assert mood in ["train", "val"]
 
 
     if mood == 'train':
-
+        
         try:
+            
             start_time_train=time.perf_counter()
             id_response=f"results_individual_{sys.argv[1]}"
+            metric=sys.argv[3]
+            assert metric in ["hypervolume","epsilon"]
             
             cleanup_individual(work_dir=WORK_DIR, response_id=sys.argv[1])
             aco_results=[(os.path.join(WORK_DIR,f"{id_response}\\results_train_dataset_0.txt"), os.path.join(WORK_DIR,f"{id_response}\\pareto_set\\pareto_sets_dataset_0")),
@@ -59,9 +67,6 @@ if __name__ == "__main__":
             os.makedirs(os.path.join(WORK_DIR,id_response), exist_ok=True)
 
             print("[*] compiling ... ")
-            
-            
-           
             compile(WORK_DIR,"WeightACO.c",f"WeightACO_train_100items_{id_response}.exe")
 
             #lancer l'ACO sur les datasets du train
@@ -74,7 +79,7 @@ if __name__ == "__main__":
 
             #extraire les sets de pareto à partir des résultats de l'ACO
             for (algo_result_file, pareto_output_dir) in aco_results:
-                extraire_pareto_sets(algo_result_file, pareto_output_dir,3)
+                extraire_pareto_sets(algo_result_file, pareto_output_dir,3,"max")
             
             print("[*] Concatenating Pareto sets and filtering with nondominated.exe...")
             #concaténer les sets de pareto extraits pour chaque dataset
@@ -82,26 +87,26 @@ if __name__ == "__main__":
             for pareto_dir in pareto_set_dirs:
                 concatenate_pareto_sets(WORK_DIR,pareto_dir,nb_seeds)
             
-            print("[*] Calculating  hypervolume and epsilon...")
-            #calcul des deux métriques epsilon et hypervolume
+      
             
-            ##hypervolume
-            mean_hypervolume=calculate_meanHypervolume(WORK_DIR,pareto_set_files)
-            ##epsilon
-            mean_epsilon=calculate_meanEpsilon(WORK_DIR,pareto_set_files,pareto_ref_files)
-            metric=sys.argv[3]
-            assert metric in ["hypervolume","epsilon"]
+           
+            
             elapsed_train = time.perf_counter() - start_time_train
             print(f"execution time for evaluation : {elapsed_train:.2f} seconds ({elapsed_train/60:.2f} minutes)")
              
             if metric=="hypervolume":
-                print("[*] moyenne pour hypervolume :")
+                ##hypervolume
+                # train : HV brut (non normalisé) uniquement ; c'est aussi la valeur optimisée par ReEvo
+                mean_hypervolume,_=calculate_meanHypervolumes(WORK_DIR,pareto_set_files,pareto_ref_files,with_normalized=False)
+                print("[*] moyenne pour hypervolume (non normalisé) :")
                 
-                print(mean_hypervolume)
+                print(f"[*] OBJ: {mean_hypervolume}")
             else:
+                ##epsilon
+                mean_epsilon=calculate_meanEpsilon(WORK_DIR,pareto_set_files,pareto_ref_files)
                 print("[*] moyenne pour epsilon :")
                         
-                print(mean_epsilon)
+                print(f"[*] OBJ: {mean_epsilon}")
 
         finally:
             #Supprimer les dossiers de sets de pareto temporaire
@@ -128,6 +133,7 @@ if __name__ == "__main__":
    
     
     elif mood == 'val':
+        val_aco_results=[]
         try:
             start_time_eval = time.perf_counter() 
             logging.info(f"[*] Evaluating ...")
@@ -149,33 +155,28 @@ if __name__ == "__main__":
                     #(os.path.join(WORK_DIR,"results_val_dataset_3_500_items.txt"), os.path.join(WORK_DIR,"pareto_set_val\\pareto_sets_dataset_3_items_500")),
                     #(os.path.join(WORK_DIR,"results_val_dataset_4_500_items.txt"), os.path.join(WORK_DIR,"pareto_set_val\\pareto_sets_dataset_4_items_500")),]
             
-            
+            datasets=[f"dataset\\mood_val_dataset\\dataset_{i}_instance_{nb_items}_items_3_objectifs.txt" for i in range(5) for nb_items in [100,300]]
+            res_files=[f"results_val_dataset_{i}_{nb_items}_items.txt" for i in range(5) for nb_items in [100,300]]
+
             val_pareto_ref_files_100items=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_100_items\\final_pareto_file.txt_dat") for i in range(5)]
             val_pareto_ref_files_300items=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_300_items\\final_pareto_file.txt_dat") for i in range(5)]
-            val_pareto_ref_files_500items=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_500_items\\final_pareto_file.txt_dat") for i in range(5)]
+            #val_pareto_ref_files_500items=[os.path.join(WORK_DIR,f"dataset\\mood_val_dataset\\ref_dataset_{i}_500_items\\final_pareto_file.txt_dat") for i in range(5)]
             val_pareto_set_files=[os.path.join(p, "final_pareto.txt_dat") for _,p in val_aco_results]
             val_pareto_set_files_100items=[f for f  in  val_pareto_set_files if "items_100" in f] 
             val_pareto_set_files_300items=[f for f  in  val_pareto_set_files if "items_300" in f]
-            val_pareto_set_files_500items=[f for f  in  val_pareto_set_files if "items_500" in f]
+            #val_pareto_set_files_500items=[f for f  in  val_pareto_set_files if "items_500" in f]
             
         
             print("[*] Running ACO on EVAL datasets...")
 
             #lancer l'ACO sur les datasets du train
 
-
+            print(f"[*] Compiling WeightACO.c")
+            compile(WORK_DIR,f"WeightACO.c",f"WeightACO_eval.exe") 
                     
-            for nb_items in [100,300]:
-                
-                print("[*] Writing the C code into gpt.c...")
-                
-        
-                for i in range(5):
-                    print(f"[*] Compiling WeightACO.c")
-                    
-
-                    compile(WORK_DIR,f"WeightACO.c",f"WeightACO_eval_{nb_items}items.exe") 
-                    run_aco(WORK_DIR,f"WeightACO_eval_{nb_items}items",args=[f"dataset\\mood_val_dataset\\dataset_{i}_instance_{nb_items}_items_3_objectifs.txt"])
+            for dataset , res_file in zip(datasets, res_files):
+                   
+                    run_aco(WORK_DIR,f"WeightACO_eval",args=[dataset, res_file])
                 
 
 
@@ -183,7 +184,7 @@ if __name__ == "__main__":
 
             #extraire les sets de pareto à partir des résultats de l'ACO
             for (algo_result_file, pareto_output_dir) in val_aco_results:
-                extraire_pareto_sets(algo_result_file, pareto_output_dir,3)
+                extraire_pareto_sets(algo_result_file, pareto_output_dir,3,"max")
 
             print("[*] Concatenating Pareto sets and filtering with nondominated.exe...")
             #concaténer les sets de pareto extraits pour chaque dataset
@@ -197,33 +198,52 @@ if __name__ == "__main__":
             
             ##hypervolume
             
-            mean_hypervolume_100items =calculate_meanHypervolume(WORK_DIR,val_pareto_set_files_100items)
-            mean_hypervolume_300items =calculate_meanHypervolume(WORK_DIR,val_pareto_set_files_300items)
+            # val : HV brut ET HV normalisé
+            mean_raw_hypervolume_100items,mean_hypervolume_100items =calculate_meanHypervolumes(WORK_DIR,val_pareto_set_files_100items,val_pareto_ref_files_100items)
+            mean_raw_hypervolume_300items,mean_hypervolume_300items =calculate_meanHypervolumes(WORK_DIR,val_pareto_set_files_300items,val_pareto_ref_files_300items)
             #mean_hypervolume_500items =calculate_meanHypervolume(WORK_DIR,val_pareto_set_files_500items)
             mean_epsilon_100items =calculate_meanEpsilon(WORK_DIR,val_pareto_set_files_100items,val_pareto_ref_files_100items)
             mean_epsilon_300items =calculate_meanEpsilon(WORK_DIR,val_pareto_set_files_300items,val_pareto_ref_files_300items)
             #mean_epsilon_500items =calculate_meanEpsilon(WORK_DIR,val_pareto_set_files_500items,val_pareto_ref_files_500items)
-            copy_folder_to_run_dir(
-                source_dir=os.path.join(WORK_DIR, "pareto_set_val"),
-                dest_dir=RUN_DIR
-            )
+            if basic_heuristic:
+                shutil.copytree(
+                    os.path.join(WORK_DIR, "pareto_set_val"),
+                    os.path.join(WORK_DIR, "basic_heuristic_evaluation", "pareto_set_val"),
+                    dirs_exist_ok=True,
+                )
+            else:
+                copy_folder_to_run_dir(
+                    source_dir=os.path.join(WORK_DIR, "pareto_set_val"),
+                    dest_dir=RUN_DIR
+                )
 
 
-            
-            print("[*] Average for hypervolume and epsilon:")
-            
-            print(f"[*] Average for hypervolume for dataset 100 items: {mean_hypervolume_100items}")
-            print(f"[*] Average for epsilon for dataset 100 items: {mean_epsilon_100items}")
+            elapsed_eval = time.perf_counter() - start_time_eval
 
-            print(f"[*] Average for hypervolume for dataset 300 items: {mean_hypervolume_300items}")
-            print(f"[*] Average for epsilon for dataset 300 items: {mean_epsilon_300items}")
+            metric_lines = [
+                f"execution time for evaluation : {elapsed_eval:.2f} seconds ({elapsed_eval/60:.2f} minutes)",
+                "[*] Average for hypervolume and epsilon:",
+                f"[*] Average for hypervolume for dataset 100 items: {mean_hypervolume_100items}",
+                f"[*] Average for non-normalized hypervolume for dataset 100 items: {mean_raw_hypervolume_100items}",
+                f"[*] Average for epsilon for dataset 100 items: {mean_epsilon_100items}",
+                f"[*] Average for hypervolume for dataset 300 items: {mean_hypervolume_300items}",
+                f"[*] Average for non-normalized hypervolume for dataset 300 items: {mean_raw_hypervolume_300items}",
+                f"[*] Average for epsilon for dataset 300 items: {mean_epsilon_300items}",
+            ]
+            for line in metric_lines:
+                print(line)
+
+            if basic_heuristic:
+                # résultats de la validation de l'heuristique de base
+                metrics_file = os.path.join(WORK_DIR, "basic_heuristic_evaluation", "metrics_of_basic_heuristics.txt")
+                with open(metrics_file, "w", encoding="utf-8") as f:
+                    f.write("\n".join(metric_lines) + "\n")
+                print(f"[*] Metrics written to {metrics_file}")
 
             #print(f"[*] Average for hypervolume for dataset 500 items: {mean_hypervolume_500items}")
             #print(f"[*] Average for epsilon for dataset 500 items: {mean_epsilon_500items}")
             
-            elapsed_eval = time.perf_counter() - start_time_eval
-            print(f"execution time for evaluation : {elapsed_eval:.2f} seconds ({elapsed_eval/60:.2f} minutes)")
-            
+           
         
         finally:
             robust_remove(os.path.join(WORK_DIR, "pareto_set_val"))
@@ -233,11 +253,11 @@ if __name__ == "__main__":
                     logging.warning(f"Failed to delete {result_file}: {e}")
 
             
-            for nb_items in [100,300]:
-                try:
-                    robust_remove(os.path.join(WORK_DIR,f"WeightACO_eval_{nb_items}items.exe"))
-                except Exception as e:
-                    logging.warning(f"Failed to delete WeightACO_eval_{nb_items}items.exe: {e}")
+            
+            try:
+                robust_remove(os.path.join(WORK_DIR,f"WeightACO_eval.exe"))
+            except Exception as e:
+                logging.warning(f"Failed to delete WeightACO_eval: {e}")
            
             for i in range(20): # we assume the maximum pop ulation size is 20
                

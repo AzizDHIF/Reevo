@@ -1,6 +1,0 @@
-Val
-[*] Average for hypervolume and epsilon:
-[*] Average for hypervolume for dataset 100 items: 503.1001860358009
-[*] Average for epsilon for dataset 100 items: 0.5432724
-[*] Average for hypervolume for dataset 300 items: 6125.378708613573
-[*] Average for epsilon for dataset 300 items: 0.4995423999999963

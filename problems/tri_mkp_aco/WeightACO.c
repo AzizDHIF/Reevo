@@ -44,7 +44,7 @@ int nbants=20;
 double rhot=0.90;
 int alphat=1;
 /*const int nbants=100;*/
-int maxcycle=800;
+int maxcycle=802;
 /*double tmin=0.5;*/
 double tmax=1.0 , beta=10.0;
 int tinit=1;
@@ -472,7 +472,7 @@ void initfile_weights()
 
 
 
-  Wfile = fopen( "Weights_train.txt", "a+" );
+  Wfile = fopen( "Weights.txt", "a+" );
   fflush(stdout);
 
 if (nf==2)
@@ -608,28 +608,16 @@ void dynamic_weight_allpop2()
 
 /*printf("nextln %d",nextLn);*/
 
-if (inv==0){
-for(i=0;i<dimension;i++)
-{
-    vector_weight[i]=OBJ_Weights[i][nextLn];
-    /*printf("poids %lf",vector_weight[i]);*/
-}
-  nextLn++;
-}
+for (i = 0; i < dimension; i++)
+    vector_weight[i] = OBJ_Weights[i][nextLn];
 
-if (inv==1){
-for(i=0;i<dimension;i++)
-{
-    vector_weight[i]=OBJ_Weights[i][nextLn];
-    /*printf("poids %lf",vector_weight[i]);*/
+if (inv == 0) {
+    if (nextLn == nombreLIGNE - 1) { inv = 1; nextLn--; }  // last valid row reached: turn around
+    else nextLn++;
+} else {
+    if (nextLn == 0) { inv = 0; nextLn++; }                // first row reached: turn around
+    else nextLn--;
 }
-nextLn--;
-}
-
-
-if(nextLn==nombreLIGNE)
-        {inv=1;}
-
 
 
 }
@@ -878,6 +866,9 @@ solutions->size=nbants;
 			    eta[j]=0;
 			//eta=eta+profits[j][voisinage[i]]/h;/* printf("voisinage 2");*/ //agreration de tt les objectifs
 			eta[j]=heuristic(i,weights,capacit,nv,voisinage,profits[j]); //info heuristique pour chaque obj
+            /* garde-fou : valeur non finie, nulle ou negative -> plancher ; valeurs extremes bornees */
+            if (!(eta[j] > 1e-12) || !isfinite(eta[j])) eta[j] = 1e-12;
+            else if (eta[j] > 1e12) eta[j] = 1e12;
 
             mul=beta*vector_weight[j];
             tmp=tmp*pow(eta[j],mul);
@@ -972,7 +963,7 @@ int main(int argc, char* argv[])
   
   /*initfile_weights_log();*/          
 
-  read_weights_file("Weights.txt");
+  
 
    for(k=1;k<=3;k++){
  
@@ -982,6 +973,7 @@ int main(int argc, char* argv[])
 
 nombreLIGNE=0; nextLn=0; inv=0;
 inter=k;
+read_weights_file("Weights.txt");
 
 	FILE *fpareto;
   
@@ -989,36 +981,6 @@ inter=k;
   if (argc > 2 && argv[2] != NULL && argv[2][0] != '\0') {
    	fpareto = fopen(argv[2],"a+");}
 
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_0_instance_100_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_0_100_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_1_instance_100_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_1_100_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_2_instance_100_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_2_100_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_3_instance_100_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_3_100_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_4_instance_100_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_4_100_items.txt", "a+" );}
-
-    if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_0_instance_300_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_0_300_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_1_instance_300_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_1_300_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_2_instance_300_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_2_300_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_3_instance_300_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_3_300_items.txt", "a+" );}
-
-  if(strcmp(argv[1],"dataset\\mood_val_dataset\\dataset_4_instance_300_items_3_objectifs.txt")==0){
-	fpareto = fopen( "results_val_dataset_4_300_items.txt", "a+" );}
-  
 	fprintf(fpareto,"mcycle %d nbants %d alphat %d beta %lf rho %lf tmax %lf\n",maxcycle,nbants,alphat,beta,rhot,tmax);
 	fflush(stdout);
 

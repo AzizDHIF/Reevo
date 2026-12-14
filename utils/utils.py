@@ -1,14 +1,11 @@
-from email import header
 import subprocess
 import logging
 import re
 import inspect
 import shutil
 import time
-from turtle import pd
 import os
 import sys
-import cfg
 
 import subprocess, logging, re, shutil, time, os, sys
 from pathlib import Path
@@ -82,6 +79,25 @@ def robust_remove(path, retries=10, delay=0.5):
 def kill_exe(exe_name):
     subprocess.run(["taskkill", "/F", "/T", "/IM", exe_name],
                    capture_output=True)
+
+def kill_exe_in_dir(work_dir, name_pattern):
+    """Tue uniquement les processus dont le nom correspond à name_pattern (joker * autorisé)
+    ET dont l'exécutable se trouve dans work_dir.
+    Contrairement à `taskkill /IM`, qui vise tous les processus de la machine portant ce nom,
+    cela permet de lancer plusieurs problèmes (bi_mkp_aco, tri_mkp_aco, ...) en parallèle
+    sans qu'un run tue les exécutables de l'autre."""
+    folder = os.path.normpath(os.path.abspath(work_dir)).rstrip("\\") + "\\"
+    ps_folder = folder.replace("'", "''")
+    ps_pattern = name_pattern.replace("'", "''")
+    ps_script = (
+        "Get-CimInstance Win32_Process | Where-Object { "
+        f"$_.Name -like '{ps_pattern}' -and $_.ExecutablePath -and "
+        f"$_.ExecutablePath.StartsWith('{ps_folder}', [System.StringComparison]::OrdinalIgnoreCase) "
+        "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    )
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+                   capture_output=True)
+
 def print_hyperlink(path, text=None):
     """Print hyperlink to file or folder for convenient navigation"""
     # Format: \033]8;;file:///path/to/file\033\\text\033]8;;\033\\
@@ -124,7 +140,7 @@ def run_aco(WORK_DIR,executable, args=[]):
         sys.exit(1)
 def sweep(work_dir):
     
-        kill_exe("WeightACO_*.exe")          # taskkill accepte le joker *
+        kill_exe_in_dir(work_dir, "WeightACO_*.exe")   # seulement les exe de CE problème
         for p in glob.glob(os.path.join(work_dir, "results_individual_*")):
             robust_remove(p)
         for p in glob.glob(os.path.join(work_dir, "WeightACO_*.exe")):
@@ -133,7 +149,7 @@ def sweep(work_dir):
             robust_remove(p)
         robust_remove(os.path.join(work_dir, "pareto_set_val"))
  
-def extraire_pareto_sets(fichier_entree, dossier_sortie,n_dim):
+def extraire_pareto_sets(fichier_entree, dossier_sortie,n_dim,obj_type):
     import os
 
     os.makedirs(dossier_sortie, exist_ok=True)
@@ -201,25 +217,26 @@ def filter_code(code_string):
         return '\n'.join(filtered_lines)
 
     if coding_language == "python":
-        """Remove lines containing signature and import statements."""
+        """Remove the signature and import statements, keeping the indentation of the body."""
         lines = code_string.split('\n')
-        lines=[l.strip() for l in lines]
-        filtered_lines = []
 
-        # Enlever les imports
-        lines = [line for line in lines if not line.startswith('import') and not line.startswith('from')]
+        # Enlever les imports de premier niveau (l'indentation est conservée : elle est significative en Python)
+        lines = [line for line in lines if not (line.startswith('import ') or line.startswith('from '))]
 
-        # Trouver la première ligne de code après la signature et garder tout ce qui est après
-        first_code_line = None
+        # Trouver la signature (def de premier niveau, éventuellement sur plusieurs lignes)
+        # et garder uniquement ce qui suit sa dernière ligne (celle qui se termine par ':')
+        body_start = None
         for i, line in enumerate(lines):
-            if line and not line.startswith('#'):  # Ignore les lignes vides et les commentaires
-                first_code_line = i
+            if line.startswith('def '):
+                for j in range(i, len(lines)):
+                    if lines[j].split('#')[0].rstrip().endswith(':'):
+                        body_start = j + 1
+                        break
                 break
-        
-        if first_code_line is not None:
-            filtered_lines = lines[first_code_line:]
 
-        return '\n'.join(filtered_lines)
+        filtered_lines = lines[body_start:] if body_start is not None else lines
+
+        return '\n'.join(filtered_lines).strip('\n')
 
 
 
@@ -305,7 +322,9 @@ def calculate_meanHypervolume(WORK_DIR,files):
 
     for pareto_file in files:
         if fichier_vide_ou_une_ligne(pareto_file):
-            continue 
+            raise ValueError(f"Front invalide (<2 points) pour {pareto_file} ")
+
+            
         
         print("Exécution :", " ".join([os.path.join(WORK_DIR,"hv.exe"), pareto_file,]))
 
@@ -332,7 +351,8 @@ def calculate_meanHypervolume(WORK_DIR,files):
     return mean
 
 def calculate_meanEpsilon(WORK_DIR,files, pareto_ref_files):
-
+    if len(files) != len(pareto_ref_files):
+        raise ValueError(f"{len(files)} fronts candidats pour {len(pareto_ref_files)} fronts de référence")
     
     mean=0
   
@@ -369,7 +389,99 @@ def calculate_meanEpsilon(WORK_DIR,files, pareto_ref_files):
     mean=mean/len(files)
 
 
-    return mean 
+    return mean
+
+
+def read_front(front_file):
+    """Lit un front (un point par ligne, coordonnées séparées par des blancs)."""
+    points = []
+    with open(front_file, "r", encoding="utf-8", errors="replace") as f:
+        for ligne in f:
+            parties = ligne.split()
+            if parties:
+                points.append([float(x) for x in parties])
+    if not points:
+        raise ValueError(f"Front vide : {front_file}")
+    n_dim = len(points[0])
+    if any(len(p) != n_dim for p in points):
+        raise ValueError(f"Nombre de coordonnées incohérent dans {front_file}")
+    return points
+
+
+def compute_reference_point(ref_front_file, offset=0.1):
+    """Point de référence d'une instance, calculé sur le front de référence
+    (espace de minimisation) : max + offset*(max - min) par coordonnée."""
+    points = read_front(ref_front_file)
+    ref_point = []
+    for k in range(len(points[0])):
+        col = [p[k] for p in points]
+        mx, mn = max(col), min(col)
+        if mx == mn:
+            raise ValueError(f"Étendue nulle sur l'objectif {k} dans {ref_front_file} : point de référence dégénéré")
+        ref_point.append(mx + offset * (mx - mn))
+    return ref_point
+
+
+def calculate_hypervolume_with_ref(WORK_DIR, pareto_file, ref_point):
+    """HV de pareto_file avec un point de référence imposé (hv.exe -r).
+    Renvoie 0.0 si aucun point ne domine strictement la référence."""
+    ref_str = " ".join(repr(float(v)) for v in ref_point)
+    cmd = [os.path.join(WORK_DIR, "hv.exe"), f"--reference={ref_str}", pareto_file]
+    print("Exécution :", " ".join(cmd))
+    result = subprocess.run(cmd, cwd=WORK_DIR, capture_output=True,
+                            text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        if "none of the points strictly dominates the reference point" in result.stderr:
+            print(f"Aucun point de {pareto_file} ne domine la référence : HV = 0")
+            return 0.0
+        raise RuntimeError(f"hv.exe a échoué (code {result.returncode}) pour {pareto_file} : {result.stderr.strip()}")
+    valeurs = result.stdout.split()
+    if len(valeurs) != 1:
+        raise ValueError(f"hv.exe a renvoyé {len(valeurs)} valeurs pour {pareto_file} (plusieurs ensembles ?) : '{result.stdout.strip()}'")
+    return float(valeurs[0])
+
+
+def calculate_meanNormalizedHypervolume(WORK_DIR, files, pareto_ref_files):
+    """Moyenne de HV(front candidat) / HV(front de référence), les deux calculés
+    avec le même point de référence, propre à chaque instance."""
+    if len(files) != len(pareto_ref_files):
+        raise ValueError(f"{len(files)} fronts candidats pour {len(pareto_ref_files)} fronts de référence")
+    total = 0.0
+    for pareto_file, ref_file in zip(files, pareto_ref_files):
+        read_front(pareto_file)  # lève une erreur si le front candidat est vide
+        ref_point = compute_reference_point(ref_file)
+        hv_ref = calculate_hypervolume_with_ref(WORK_DIR, ref_file, ref_point)
+        hv_cand = calculate_hypervolume_with_ref(WORK_DIR, pareto_file, ref_point)
+        nhv = hv_cand / hv_ref
+        print(f"HV normalisé pour {pareto_file} : {hv_cand} / {hv_ref} = {nhv}  (ref = {ref_point})")
+        total += nhv
+    return total / len(files)
+
+
+def calculate_meanHypervolumes(WORK_DIR, files, pareto_ref_files, with_normalized=True):
+    """HV brut (non normalisé) de chaque front candidat, avec le point de référence propre
+    à chaque instance (calculé sur son front de référence, comme pour l'HV normalisé).
+
+    Renvoie (moyenne des HV bruts, moyenne des HV normalisés).
+    Si with_normalized=False (mode train), l'HV du front de référence n'est pas calculé,
+    seul l'HV brut est affiché, et la moyenne normalisée renvoyée vaut None."""
+    if len(files) != len(pareto_ref_files):
+        raise ValueError(f"{len(files)} fronts candidats pour {len(pareto_ref_files)} fronts de référence")
+    total_raw, total_norm = 0.0, 0.0
+    for pareto_file, ref_file in zip(files, pareto_ref_files):
+        read_front(pareto_file)  # lève une erreur si le front candidat est vide
+        ref_point = compute_reference_point(ref_file)
+        hv_cand = calculate_hypervolume_with_ref(WORK_DIR, pareto_file, ref_point)
+        total_raw += hv_cand
+        if with_normalized:
+            hv_ref = calculate_hypervolume_with_ref(WORK_DIR, ref_file, ref_point)
+            nhv = hv_cand / hv_ref
+            total_norm += nhv
+            print(f"HV pour {pareto_file} : {hv_cand} | HV normalisé : {hv_cand} / {hv_ref} = {nhv}  (ref = {ref_point})")
+        else:
+            print(f"HV pour {pareto_file} : {hv_cand}  (ref = {ref_point})")
+    mean_norm = total_norm / len(files) if with_normalized else None
+    return total_raw / len(files), mean_norm
 
 
 def csv_to_pareto_txt(csv_path, txt_path=None):
@@ -523,7 +635,7 @@ import glob
 def cleanup_individual(work_dir,response_id):
     
     exe = f"WeightACO_train_100items_results_individual_{response_id}.exe"
-    kill_exe(exe)
+    kill_exe_in_dir(work_dir, exe)   # même nom dans bi/tri : ne tuer que celui de ce problème
     robust_remove(os.path.join(work_dir, exe))
     robust_remove(os.path.join(work_dir, f"results_individual_{response_id}"))
 def file_to_string(filename):
@@ -1173,3 +1285,19 @@ def get_code_path(execution_directory):
         print("Chemin non trouvé dans le fichier.")
 
 
+
+
+def write_seed_heuristic(work_dir, heuristic_file):
+    """Écrit le seed heuristic (prompts/<problem>/seed_func.txt) dans gpt.c / gpt.py du problème.
+    Utilisé par eval.py en mode "val for basic heuristic"."""
+    problem_name = os.path.basename(os.path.normpath(work_dir))
+    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(work_dir)))
+    seed_path = os.path.join(root_dir, "prompts", problem_name, "seed_func.txt")
+    with open(seed_path, "r", encoding="utf-8") as f:
+        seed_code = f.read().strip()
+    if heuristic_file.endswith(".c") and '#include "HBACO.h"' not in seed_code:
+        seed_code = '#include "HBACO.h"\n' + seed_code
+    output_path = os.path.join(work_dir, heuristic_file)
+    with open(output_path, "w", encoding="utf-8", errors="replace") as f:
+        f.write(seed_code + "\n")
+    print(f"[*] Seed heuristic from {seed_path} written into {output_path}")

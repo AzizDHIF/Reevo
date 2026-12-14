@@ -5,6 +5,8 @@ import numpy as np
 import os
 from omegaconf import DictConfig
 import sys
+import re
+import time
 from utils.utils import *
 from utils.llm_client.base import BaseClient
 
@@ -45,7 +47,10 @@ class ReEvo:
         self.best_obj_overall = None
         self.best_code_overall = None
         self.best_code_path_overall = None
-        
+        # Cache des évaluations réussies : l'ACO est déterministe (seeds fixes),
+        # un même code donne donc toujours le même objectif.
+        self.obj_cache = {}
+
         self.init_prompt()
         self.init_population()
 
@@ -183,6 +188,8 @@ class ReEvo:
         Evaluate population by running code in parallel and computing objective values.
         """
         inner_runs = []
+        batch_keys = {}    # clé de code -> response_id de la 1re occurrence dans ce lot
+        duplicate_of = {}  # response_id -> response_id de l'individu identique évalué dans ce lot
         # Run code to evaluate
         for response_id in range(len(population)):
             self.function_evals += 1
@@ -191,23 +198,38 @@ class ReEvo:
                 population[response_id] = self.mark_invalid_individual(population[response_id], "Invalid response!")
                 inner_runs.append(None)
                 continue
-            
+
+            # Doublons : réutiliser le résultat au lieu de relancer l'évaluation
+            key = self._code_key(population[response_id]["code"])
+            if key in self.obj_cache:
+                self._fill_from_cache(population[response_id], self.obj_cache[key], "earlier evaluation")
+                inner_runs.append(None)
+                continue
+            if key in batch_keys:
+                duplicate_of[response_id] = batch_keys[key]
+                inner_runs.append(None)
+                continue
+            batch_keys[key] = response_id
+
             logging.info(f"Iteration {self.iteration}: Running Code {response_id}")
-            
+
             try:
                 process = self._run_code(population[response_id], response_id)
-                inner_runs.append(process)
+                # Échéance absolue : chaque individu dispose du même temps,
+                # quel que soit l'ordre dans lequel on attend les processus.
+                inner_runs.append((process, time.monotonic() + self.cfg.timeout))
             except Exception as e: # If code execution fails
                 logging.info(f"Error for response_id {response_id}: {e}")
                 population[response_id] = self.mark_invalid_individual(population[response_id], str(e))
                 inner_runs.append(None)
-        
+
         # Update population with objective values
-        for response_id, inner_run in enumerate(inner_runs):
-            if inner_run is None: # If code execution fails, skip
+        for response_id, run in enumerate(inner_runs):
+            if run is None: # If code execution fails, skip
                 continue
+            inner_run, deadline = run
             try:
-                inner_run.communicate(timeout=self.cfg.timeout) # Wait for code execution to finish
+                inner_run.communicate(timeout=max(0.0, deadline - time.monotonic())) # Wait for code execution to finish
             except subprocess.TimeoutExpired as e:
                 logging.info(f"Error for response_id {response_id}: {e}")
                 population[response_id] = self.mark_invalid_individual(population[response_id], str(e))
@@ -230,19 +252,54 @@ class ReEvo:
             # Store objective value for each individual
             if traceback_msg == '': # If execution has no error
                 try:
+                    # eval.py imprime la métrique sur une ligne balisée "[*] OBJ: <valeur>"
+                    matches = re.findall(r"^\[\*\] OBJ: (\S+)\s*$", stdout_str, re.MULTILINE)
+                    value = float(matches[-1])
+                    if value != value or value in (float("inf"), float("-inf")):
+                        raise ValueError(f"non-finite objective {value}")
                     if self.cfg.metric=="epsilon":
-                       individual["obj"] = float(stdout_str.split('\n')[-2]) 
+                       individual["obj"] = value
                     else:
-                       individual["obj"] = -float(stdout_str.split('\n')[-2]) 
-                    
+                       individual["obj"] = -value
+
                     individual["exec_success"] = True
-                except:
+                    self.obj_cache[self._code_key(individual["code"])] = {
+                        "obj": individual["obj"],
+                        "stdout_filepath": individual["stdout_filepath"],
+                    }
+                except Exception:
                     population[response_id] = self.mark_invalid_individual(population[response_id], "Invalid std out / objective value!")
             else: # Otherwise, also provide execution traceback error feedback
                 population[response_id] = self.mark_invalid_individual(population[response_id], traceback_msg)
 
             logging.info(f"Iteration {self.iteration}, response_id {response_id}: Objective value: {individual['obj']}")
+
+        # Doublons à l'intérieur du lot : recopier le résultat de l'individu évalué
+        for response_id, original_id in duplicate_of.items():
+            original = population[original_id]
+            if original.get("exec_success"):
+                self._fill_from_cache(population[response_id],
+                                      {"obj": original["obj"], "stdout_filepath": original["stdout_filepath"]},
+                                      f"response_id {original_id} of the same batch")
+            else:
+                population[response_id] = self.mark_invalid_individual(
+                    population[response_id], original.get("traceback_msg", "Duplicate of an invalid individual"))
+                logging.info(f"Iteration {self.iteration}, response_id {response_id}: duplicate of invalid response_id {original_id}")
         return population
+
+    @staticmethod
+    def _code_key(code: str) -> str:
+        """Clé de déduplication : le code avec les espaces normalisés."""
+        return " ".join(code.split())
+
+    def _fill_from_cache(self, individual: dict, cached: dict, source: str) -> None:
+        individual["obj"] = cached["obj"]
+        individual["exec_success"] = True
+        with open(individual["stdout_filepath"], 'w', encoding="utf-8", errors="replace") as f:
+            f.write(f"Duplicate code: result reused from {source} ({cached['stdout_filepath']}).\n"
+                    f"[*] OBJ (internal, sign-adjusted): {cached['obj']}\n")
+        logging.info(f"Iteration {self.iteration}, response_id {individual['response_id']}: "
+                     f"duplicate code, objective reused from {source}: {cached['obj']}")
 
 
     def _run_code(self, individual: dict, response_id) -> subprocess.Popen:
@@ -483,6 +540,17 @@ class ReEvo:
                 raise RuntimeError(f"All individuals are invalid. Please check the stdout files in {os.getcwd()}.")
             # Select
             population_to_select = self.population if (self.elitist is None or self.elitist in self.population) else [self.elitist] + self.population # add elitist to population for selection
+            # Un seul exemplaire de chaque code : des clones identiques fausseraient le tirage
+            # (paires de même objectif rejetées) et pourraient faire échouer la sélection.
+            unique_population, seen_keys = [], set()
+            for individual in population_to_select:
+                if individual.get("code") is not None:
+                    key = self._code_key(individual["code"])
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                unique_population.append(individual)
+            population_to_select = unique_population
             selected_population = self.random_select(population_to_select)
             if selected_population is None:
                 diagnostic_lines = []

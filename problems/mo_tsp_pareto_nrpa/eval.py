@@ -41,8 +41,14 @@ val_dataset_config={
 
 
 if __name__ == "__main__":
+
     print("[*] Running ...")
     mood = sys.argv[2]
+    basic_heuristic = mood == "val for basic heuristic"  # mood est ensuite remplacé par "val"
+    if mood == "val for basic heuristic":
+        # écrire le seed heuristic dans gpt.py puis lancer l'évaluation en mode val
+        write_seed_heuristic(WORK_DIR, "gpt.py")
+        mood = "val"
 
     dataset_config= train_dataset_config if mood == "train" else val_dataset_config
     
@@ -53,7 +59,7 @@ if __name__ == "__main__":
   
 
     if mood == 'train':
-
+        
         try:
             RESPONSE_ID = sys.argv[1]    
             RUN_WORK = Path(WORK_DIR) / f"run_{RESPONSE_ID}" 
@@ -97,7 +103,8 @@ if __name__ == "__main__":
             #calcul des deux métriques epsilon et hypervolume
             
             ##hypervolume
-            mean_hypervolume=calculate_meanHypervolume(WORK_DIR,train_results)
+            # train : HV brut (non normalisé) uniquement ; c'est aussi la valeur optimisée par ReEvo
+            mean_hypervolume,_=calculate_meanHypervolumes(WORK_DIR,train_results,pareto_ref_files,with_normalized=False)
             ##epsilon
             mean_epsilon=calculate_meanEpsilon(WORK_DIR,train_results,pareto_ref_files)
             metric=sys.argv[3]
@@ -106,13 +113,13 @@ if __name__ == "__main__":
             print(f"execution time for evaluation : {elapsed_train:.2f} seconds ({elapsed_train/60:.2f} minutes)")
                          
             if metric=="hypervolume":
-                print("[*] moyenne pour hypervolume :")
+                print("[*] moyenne pour hypervolume (non normalisé) :")
                 
-                print(mean_hypervolume)
+                print(f"[*] OBJ: {mean_hypervolume}")
             else:
                 print("[*] moyenne pour epsilon :")
                         
-                print(mean_epsilon)
+                print(f"[*] OBJ: {mean_epsilon}")
 
           
 
@@ -129,6 +136,7 @@ if __name__ == "__main__":
             
     elif mood == 'val':
         try:
+            
             # À supprimer
             heuristic_path=r"C:\pareto-nrpa\search_spaces\bias.py"
             start_time_eval = time.perf_counter() 
@@ -168,29 +176,47 @@ if __name__ == "__main__":
             
             ##hypervolume
             
-            mean_hypervolume_24cities =calculate_meanHypervolume(WORK_DIR, val_results_24_cities)
-            mean_hypervolume_32cities =calculate_meanHypervolume(WORK_DIR,val_results_32_cities)
+            # val : HV brut ET HV normalisé
+            mean_raw_hypervolume_24cities,mean_hypervolume_24cities =calculate_meanHypervolumes(WORK_DIR,val_results_24_cities,val_pareto_ref_files_24_cities)
+            mean_raw_hypervolume_32cities,mean_hypervolume_32cities =calculate_meanHypervolumes(WORK_DIR,val_results_32_cities,val_pareto_ref_files_32_cities)
 
             ##epsilon
             mean_epsilon_24cities =calculate_meanEpsilon(WORK_DIR,val_results_24_cities,val_pareto_ref_files_24_cities)
             mean_epsilon_32cities =calculate_meanEpsilon(WORK_DIR,val_results_32_cities,val_pareto_ref_files_32_cities)
             
-            copy_folder_to_run_dir(
-                source_dir=os.path.join(WORK_DIR, "pareto_set_val"),
-                dest_dir=RUN_DIR
-            )
+            if basic_heuristic:
+                shutil.copytree(
+                    os.path.join(WORK_DIR, "pareto_set_val"),
+                    os.path.join(WORK_DIR, "basic_heuristic_evaluation", "pareto_set_val"),
+                    dirs_exist_ok=True,
+                )
+            else:
+                copy_folder_to_run_dir(
+                    source_dir=os.path.join(WORK_DIR, "pareto_set_val"),
+                    dest_dir=RUN_DIR
+                )
 
             elapsed_eval = time.perf_counter() - start_time_eval
-            print(f"execution time for evaluation : {elapsed_eval:.2f} seconds ({elapsed_eval/60:.2f} minutes)")
-                        
-            
-            print("[*] Average for hypervolume and epsilon:")
-            
-            print(f"[*] Average for hypervolume for dataset 24 cities: {mean_hypervolume_24cities}")
-            print(f"[*] Average for epsilon for dataset 24 cities: {mean_epsilon_24cities}")
 
-            print(f"[*] Average for hypervolume for dataset 32 cities: {mean_hypervolume_32cities}")
-            print(f"[*] Average for epsilon for dataset 32 cities: {mean_epsilon_32cities}")
+            metric_lines = [
+                f"execution time for evaluation : {elapsed_eval:.2f} seconds ({elapsed_eval/60:.2f} minutes)",
+                "[*] Average for hypervolume and epsilon:",
+                f"[*] Average for hypervolume for dataset 24 cities: {mean_hypervolume_24cities}",
+                f"[*] Average for non-normalized hypervolume for dataset 24 cities: {mean_raw_hypervolume_24cities}",
+                f"[*] Average for epsilon for dataset 24 cities: {mean_epsilon_24cities}",
+                f"[*] Average for hypervolume for dataset 32 cities: {mean_hypervolume_32cities}",
+                f"[*] Average for non-normalized hypervolume for dataset 32 cities: {mean_raw_hypervolume_32cities}",
+                f"[*] Average for epsilon for dataset 32 cities: {mean_epsilon_32cities}",
+            ]
+            for line in metric_lines:
+                print(line)
+
+            if basic_heuristic:
+                # résultats de la validation de l'heuristique de base
+                metrics_file = os.path.join(WORK_DIR, "basic_heuristic_evaluation", "metrics_of_basic_heuristics.txt")
+                with open(metrics_file, "w", encoding="utf-8") as f:
+                    f.write("\n".join(metric_lines) + "\n")
+                print(f"[*] Metrics written to {metrics_file}")
 
             
             

@@ -1,4 +1,49 @@
-Suppose D is an np.ndarray of size (number_of_cities,number_of_cities) and D[i][j] indicates the cost of the edge i->j, state is an int indicating the index in the matrix D of the current city, move is an int indicating the index in the matrix D of another city.
-"bias(D, state, move)" is a float indicating how promising it is to include the city of index "move" to the solution.
-There are three parameters given: D, state and move.
-Respect this signature "def bias(D: np.ndarray, state: int, move: int) -> float:".
+Write a bias function for Pareto-NRPA on a multi-objective TSP. A tour starts
+at city 0 and is built city by city; the bias estimates how promising it is to
+go from the current city `state` to the candidate next city `move`.
+
+### Available data
+
+- Signature (keep it exactly as is):
+
+      def bias(D: np.ndarray, state: int, move: int) -> float:
+
+- `D` is an np.ndarray of shape (number_of_cities, number_of_cities): the
+  average over all objectives of the distance matrices, normalized so that its
+  maximum is 1. Values lie in [0, 1], D is symmetric and D[i][i] = 0.
+- `state` is the index of the current (last visited) city.
+- `move` is the index of a candidate next city; it is never already visited.
+  The function does not know which cities are visited, so it must not try to
+  check feasibility.
+
+### How the bias is used
+
+At every step of a rollout, for every unvisited city `move`, the algorithm
+computes a softmax over the candidates:
+
+      p(move) proportional to exp((policy[state, move] + bias(D, state, move)) / T)
+
+`policy` is the learned NRPA policy (starts at 0, adapted with steps of order
+1) and T is a temperature. The same formula is used during policy adaptation.
+
+### Consequences you should exploit
+
+- The bias is ADDED to a logit: only the differences between the biases of
+  candidates matter. Adding a constant to every bias changes nothing.
+- 0 is a NEUTRAL value, not an elimination. To discourage a move, give it a
+  more negative value than the others; never return 0 to "remove" a move.
+- The scale matters: biases spread over a large range make the choice almost
+  deterministic and dominate the learned policy; a small range leaves more
+  room for exploration and for the policy.
+- The baseline is -10 * D[state][move] (prefer short edges): explore genuinely
+  different designs rather than rewriting it.
+
+### Hard constraints
+
+- Return a finite float (no NaN, no inf). Avoid large positive values, which
+  make exp overflow.
+- The function must be pure: do not modify D, no global state, no randomness,
+  no I/O.
+- Use only numpy (as np) and math.
+
+Output only the Python function, in a single ```python code block.

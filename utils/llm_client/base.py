@@ -11,6 +11,8 @@ import openai
 logger = logging.getLogger(__name__)
 
 class BaseClient(object):
+    MAX_ATTEMPTS = 30  # tentatives par appel (attente plafonnée à 60 s : ~25 min au pire)
+
     def __init__(
         self,
         model: str,
@@ -32,10 +34,11 @@ class BaseClient(object):
         """
         Generate n responses using OpenAI Chat Completions API
         """
-        temperature = temperature or self.temperature
+        temperature = self.temperature if temperature is None else temperature
         time.sleep(random())
-        
-        for attempt in range(1000):
+
+        response_cur = None
+        for attempt in range(self.MAX_ATTEMPTS):
             try:
                 response_cur = self._chat_completion_api(messages, temperature, n)
             except (openai.APIConnectionError, httpx.ConnectError, httpx.ReadError, httpx.ConnectTimeout) as e:
@@ -55,17 +58,22 @@ class BaseClient(object):
                 if "on tokens per day (tpd)" in str(e).lower() and "rate limit reached" in str(e).lower():
                     logging.info(" Daily rate limit  detected. Changing API key")
 
-                    self._switch_api_key() 
-    
+                    if not self._switch_api_key():
+                        # Aucune autre clé : réessayer ne servirait à rien avant le lendemain
+                        raise RuntimeError("Daily token limit reached and this client has no other API key to switch to.") from e
+
 
                 time.sleep(1)
             else:
                 break
         if response_cur is None:
-            logger.info("Code terminated due to too many failed attempts!")
-            exit()
-            
+            raise RuntimeError(f"LLM call failed after {self.MAX_ATTEMPTS} attempts (see the errors logged above).")
+
         return response_cur
+
+    def _switch_api_key(self) -> bool:
+        """Passe à une autre clé API. Renvoie False si le client n'en a pas d'autre."""
+        return False
     
     def multi_chat_completion(self, messages_list: list[list[dict]], n: int = 1, temperature: Optional[float] = None):
         """

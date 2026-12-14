@@ -1,60 +1,146 @@
+"""Construit les fronts de référence des instances bi-objectif du MO-MKP.
+
+Front de référence = union non dominée des fronts obtenus par :
+  - NSGA2, NSGA3 et SMS-EMOA (pymoo), avec réparation et initialisation gloutonnes ;
+  - l'ACO (WeightACO.c) avec l'heuristique de BASE (prompts/bi_mkp_aco/seed_func.txt).
+Chaque méthode est lancée avec les graines SEEDS.
+
+Usage (depuis n'importe quel dossier) :
+    python calculate_ref_pareto_set.py train
+    python calculate_ref_pareto_set.py val
+"""
+import os
 import shutil
+import subprocess
+import sys
+import time
 
 import numpy as np
 
 from pymoo.config import Config
 Config.warnings['not_compiled'] = False
-from pymoo.algorithms.moo.moead import MOEAD
+from pymoo.algorithms.moo.nsga2 import NSGA2
+from pymoo.algorithms.moo.nsga3 import NSGA3
 from pymoo.algorithms.moo.sms import SMSEMOA
 from pymoo.core.problem import ElementwiseProblem
-from pymoo.algorithms.moo.nsga2 import NSGA2
-from pymoo.optimize import minimize
-from pymoo.operators.sampling.rnd import BinaryRandomSampling
+from pymoo.core.repair import Repair
+from pymoo.core.sampling import Sampling
 from pymoo.operators.crossover.pntx import TwoPointCrossover
 from pymoo.operators.mutation.bitflip import BitflipMutation
-from pymoo.algorithms.moo.nsga3 import NSGA3
+from pymoo.optimize import minimize
 from pymoo.util.ref_dirs import get_reference_directions
 
-
-import sys
-import subprocess
-import os 
 WORK_DIR = os.path.dirname(os.path.abspath(__file__))
-import subprocess
-import pandas as pd
-from pathlib import Path
+N_OBJ = 2
 
-HERE = Path(__file__).resolve().parent   
+# L'ACO de référence utilise TOUJOURS l'heuristique de base (prompts/<problème>/seed_func.txt),
+# jamais le contenu courant de gpt.c (que ReEvo réécrit à chaque évaluation et en fin de run).
+SEED_FUNC_FILE = os.path.join(WORK_DIR, "..", "..", "prompts", "bi_mkp_aco", "seed_func.txt")
+SEED_HEURISTIC_C = "seed_heuristic_reference.c"
+# Nom volontairement différent de "WeightACO_*" : main.py/sweep() supprime ces exécutables.
+ACO_EXE = "reference_WeightACO"
+NONDOMINATED_EXE = os.path.join(WORK_DIR, "nondominated.exe")
 
-def compile(WORK_DIR,c_file_name,exe_file_name):
-    run_cmd = ["gcc", c_file_name, "gpt.c", "-o", exe_file_name]
+POP_SIZE = 100
+N_GEN = 300
+SEEDS = [1, 2, 3]
 
-    result=subprocess.run(run_cmd,cwd=WORK_DIR,encoding="utf-8", errors="replace")
 
-    if result.returncode!=0:
+# ---------------------------------------------------------------------------
+# ACO avec l'heuristique de base
+# ---------------------------------------------------------------------------
+
+def write_seed_heuristic():
+    """Écrit l'heuristique de base dans un fichier C dédié et renvoie son nom."""
+    with open(SEED_FUNC_FILE, "r", encoding="utf-8") as f:
+        seed_code = f.read()
+    with open(os.path.join(WORK_DIR, SEED_HEURISTIC_C), "w", encoding="utf-8") as f:
+        f.write('#include "HBACO.h"\n#include <math.h>\n' + seed_code + "\n")
+    return SEED_HEURISTIC_C
+
+
+def compile(WORK_DIR, c_file_name, exe_file_name, heuristic_file):
+    run_cmd = ["gcc", c_file_name, heuristic_file, "-o", exe_file_name]
+
+    result = subprocess.run(run_cmd, cwd=WORK_DIR, encoding="utf-8", errors="replace")
+
+    if result.returncode != 0:
         raise RuntimeError("Erreur de compilation")
 
-    
-def csv_to_pareto_txt(csv_path, txt_path=None):
-    csv_path = Path(csv_path)
-    if txt_path is None:
-        txt_path = csv_path.with_suffix(".txt")
 
-    df = pd.read_csv(csv_path)
-    f_cols = [c for c in df.columns if c.startswith("F_")]
+def run_aco(WORK_DIR, executable, args=[]):
+    exe_path = os.path.join(WORK_DIR, f"{executable}.exe")
+    run_cmd = [exe_path] + args
 
-    with open(txt_path, "w") as f:
-        for _, row in df[f_cols].iterrows():
-            f.write(",".join(repr(float(v)) for v in row) + "\n")
+    try:
+        result = subprocess.run(run_cmd, cwd=WORK_DIR, encoding="utf-8", errors="replace")
+    except FileNotFoundError as e:
+        print(f"[ERREUR] FileNotFoundError : {e}")
+        raise
 
-    print(f"{len(df)} points written to {txt_path}")
-    return txt_path
+    if result.returncode != 0:
+        print(f"Erreur à l'exécution (code {result.returncode})")
+        sys.exit(1)
 
-          
-          
+
+def extraire_pareto_sets(fichier_entree, dossier_sortie, n_dim):
+    """Découpe le fichier de résultats de l'ACO (un bloc par graine, commençant par
+    "mcycle") en fichiers pareto_front_aco_seed_<k>.txt, objectifs négés (minimisation)."""
+    os.makedirs(dossier_sortie, exist_ok=True)
+
+    fichier_sortie = None
+    compteur = 0
+
+    with open(fichier_entree, 'r', encoding="utf-8", errors="replace") as f:
+        for ligne in f:
+            ligne = ligne.strip()
+            if not ligne:
+                continue
+            if ligne.startswith("mcycle"):
+                if fichier_sortie:
+                    fichier_sortie.close()
+                compteur += 1
+                chemin = os.path.join(dossier_sortie, f"pareto_front_aco_seed_{compteur}.txt")
+                fichier_sortie = open(chemin, 'w', encoding="utf-8")
+                continue
+
+            # Écrire uniquement les lignes de points (n_dim flottants)
+            parties = ligne.split()
+            if len(parties) == n_dim:
+                try:
+                    parties_negatives = [-1 * float(x) for x in parties]
+                    ligne_negative = "\t".join(str(v) for v in parties_negatives)
+
+                    fichier_sortie.write(ligne_negative + "\n")
+                except ValueError:
+                    pass
+
+    if fichier_sortie:
+        fichier_sortie.close()
+
+    print(f"{compteur} fichiers créés dans '{dossier_sortie}'")
+
+
+def robust_remove(path, retries=10, delay=0.5):
+    for _ in range(retries):
+        try:
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            elif os.path.exists(path):
+                os.remove(path)
+            return True
+        except OSError:
+            time.sleep(delay)
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Problème pymoo
+# ---------------------------------------------------------------------------
+
 def read_instance(filename):
 
-    with open(filename, "r") as f:
+    with open(filename, "r", encoding="utf-8") as f:
         lines = [l.strip() for l in f if l.strip()]
 
     n_obj, n_items = map(int, lines[0].split())
@@ -82,59 +168,6 @@ def read_instance(filename):
 
     return n_items, n_obj, capacities, weights, profits
 
-def run_aco(executable, args=[]):
-    run_cmd = [f"./{executable}.exe"] + args
-    print(f"Exécution : {' '.join(run_cmd)}")
-    
-    result = subprocess.run(run_cmd, cwd=WORK_DIR)  
-    
-    if result.returncode != 0:
-        print(f"Erreur à l'exécution (code {result.returncode})")
-        sys.exit(1)
-
-def extraire_pareto_sets(fichier_entree, dossier_sortie,n_dim):
-    import os
-
-    os.makedirs(dossier_sortie, exist_ok=True)
-
-    fichier_sortie = None
-    compteur = 0
-
-    with open(fichier_entree, 'r') as f:
-        for ligne in f:
-            ligne = ligne.strip()
-            if not ligne:
-                continue
-            if ligne.startswith("mcycle"):
-                if fichier_sortie:
-                    fichier_sortie.close()
-                compteur += 1
-                chemin = os.path.join(dossier_sortie, f"pareto_front_aco_seed_{compteur}.txt")
-                fichier_sortie = open(chemin, 'w')
-                continue
-
-            # Écrire uniquement les lignes de points (3 flottants)
-            parties = ligne.split()
-            if len(parties) == n_dim:
-                try:
-                    parties_negatives=[-1*float(x) for x in parties]
-                    ligne_negative = "\t".join(str(v) for v in parties_negatives)
-
-                    fichier_sortie.write(ligne_negative + "\n")
-                except ValueError:
-                    pass
-
-    if fichier_sortie:
-        fichier_sortie.close()
-
-    print(f"{compteur} fichiers créés dans '{dossier_sortie}'")
-def delete_folder(folder_path):
-    if os.path.isdir(folder_path):
-        shutil.rmtree(folder_path)
-
-def delete_file(file_path):
-    if os.path.isfile(file_path):
-        os.remove(file_path)
 
 class MOMDKP(ElementwiseProblem):
 
@@ -152,313 +185,222 @@ class MOMDKP(ElementwiseProblem):
         )
 
     def _evaluate(self, x, out, *args, **kwargs):
-
-        F = []
-
-        for k in range(self.n_obj):
-            F.append(-np.sum(self.profits[k] * x))
-
-        G = []
-
-        for k in range(self.n_obj):
-            G.append(
-                np.sum(self.weights[k] * x)
-                - self.capacities[k]
-            )
-
-        out["F"] = np.array(F)
-        out["G"] = np.array(G)
+        # Même calcul (produit matriciel) que dans greedy_repair_fill, pour que les
+        # solutions réparées soient jugées faisables exactement de la même façon.
+        out["F"] = -(self.profits @ x)
+        out["G"] = self.weights @ x - self.capacities
 
 
+# ---------------------------------------------------------------------------
+# Réparation et initialisation gloutonnes (opérateurs classiques pour le MO-MKP)
+# ---------------------------------------------------------------------------
 
+def greedy_repair_fill(problem, x, lam):
+    """Rend une solution faisable puis la complète de façon gloutonne.
 
-
-
-def append_pareto_to_res(pareto_file, res_file):
-    with open(pareto_file, 'r') as f:
-        lines = f.readlines()
-    with open(res_file, 'a') as f:
-        f.writelines(lines)
-
-def not_n_valeurs_dans_ligne(filename,n):
+    Rentabilité d'un objet j pour le vecteur de poids d'objectifs lam :
+        ratio(j) = (sum_i lam_i * profit_i[j]) / (sum_k weight_k[j] / capacity_k)
+    1) tant qu'une capacité est dépassée, on retire l'objet pris le moins rentable ;
+    2) on ajoute ensuite, du plus rentable au moins rentable, chaque objet qui tient encore
+       (tous les profits étant positifs, une solution maximale domine faiblement ses sous-ensembles).
+    Faire varier lam d'une solution à l'autre préserve la diversité le long du front.
     """
-    Retourne True si au moins une ligne non-vide du fichier ne contient
-    pas exactement n valeurs.
-    """
-    with open(filename, "r") as f:
-        for ligne in f:
-            valeurs = ligne.strip().split()
-            if not valeurs:
-                continue  # on ignore les lignes vides
-            if len(valeurs) != n:
-                return True
-    return False
+    weights, capacities = problem.weights, problem.capacities
+    usage = (weights / capacities[:, None]).sum(axis=0)
+    ratio = (lam @ problem.profits) / np.maximum(usage, 1e-12)
+    x = np.asarray(x, dtype=bool).copy()
 
-ref_dirs = get_reference_directions(
-    "das-dennis",
-    2,
-    n_partitions=49
-)
+    w_items = weights.T.tolist()          # w_items[j][k] : poids de l'objet j sur la ressource k
+    caps = capacities.tolist()
+    load = (weights @ x).tolist()
+
+    # 1) réparation
+    if any(l > c for l, c in zip(load, caps)):
+        for j in np.argsort(ratio):
+            if x[j]:
+                x[j] = False
+                load = [l - w for l, w in zip(load, w_items[j])]
+                if all(l <= c for l, c in zip(load, caps)):
+                    break
+    # 2) complétion gloutonne
+    for j in np.argsort(-ratio):
+        if not x[j] and all(l + w <= c for l, w, c in zip(load, w_items[j], caps)):
+            x[j] = True
+            load = [l + w for l, w in zip(load, w_items[j])]
+    # 3) sécurité : les sommes incrémentales peuvent différer de l'évaluation par arrondi
+    while np.any(weights @ x > capacities):
+        taken = np.flatnonzero(x)
+        x[taken[np.argmin(ratio[taken])]] = False
+    return x
+
+
+class GreedyRepair(Repair):
+    """Réparation + complétion gloutonne de chaque descendant, avec un vecteur de poids
+    d'objectifs tiré au hasard (Dirichlet uniforme) pour chaque solution."""
+
+    def _do(self, problem, X, random_state=None, **kwargs):
+        rng = random_state if random_state is not None else np.random.default_rng()
+        X = np.asarray(X, dtype=bool).copy()
+        for i in range(len(X)):
+            X[i] = greedy_repair_fill(problem, X[i], rng.dirichlet(np.ones(problem.n_obj)))
+        return X
+
+
+class GreedySampling(Sampling):
+    """Population initiale :
+    - moitié de solutions gloutonnes construites à partir du sac vide, avec des poids
+      d'objectifs variés (les premières sur un seul objectif, pour couvrir les extrémités) ;
+    - moitié de solutions aléatoires, réparées puis complétées."""
+
+    def _do(self, problem, n_samples, random_state=None, **kwargs):
+        rng = random_state if random_state is not None else np.random.default_rng()
+        X = np.zeros((n_samples, problem.n_var), dtype=bool)
+        n_greedy = n_samples // 2
+        for s in range(n_samples):
+            if s < min(problem.n_obj, n_greedy):
+                lam = np.eye(problem.n_obj)[s]
+            else:
+                lam = rng.dirichlet(np.ones(problem.n_obj))
+            if s < n_greedy:
+                start = np.zeros(problem.n_var, dtype=bool)
+            else:
+                start = rng.random(problem.n_var) < 0.5
+            X[s] = greedy_repair_fill(problem, start, lam)
+        return X
+
+
+# ---------------------------------------------------------------------------
+# Algorithmes de l'état de l'art
+# ---------------------------------------------------------------------------
+
+# 2 objectifs : n_partitions = POP_SIZE - 1 donne 100 directions (= taille de population des autres algorithmes)
+ref_dirs = get_reference_directions("das-dennis", N_OBJ, n_partitions=POP_SIZE - 1)
+
+
+def make_algorithm(algorithm_class, **kwargs):
+    return algorithm_class(
+        sampling=GreedySampling(),
+        repair=GreedyRepair(),
+        crossover=TwoPointCrossover(),
+        mutation=BitflipMutation(),
+        **kwargs,
+    )
+
 
 algorithms = {
-    "NSGA2": lambda: NSGA2(
-        pop_size=100,
-        sampling=BinaryRandomSampling(),
-        crossover=TwoPointCrossover(),
-        mutation=BitflipMutation()
-    ),
-
-    "NSGA3": lambda: NSGA3(
-        ref_dirs=ref_dirs,
-        sampling=BinaryRandomSampling(),
-        crossover=TwoPointCrossover(),
-        mutation=BitflipMutation()
-    ),
-
-    "SMSEMOA": lambda: SMSEMOA(
-            pop_size=100,
-            sampling=BinaryRandomSampling(),
-            crossover=TwoPointCrossover(),
-            mutation=BitflipMutation()
-        )
-
-
-
- 
+    "NSGA2": lambda: make_algorithm(NSGA2, pop_size=POP_SIZE),
+    "NSGA3": lambda: make_algorithm(NSGA3, ref_dirs=ref_dirs, pop_size=POP_SIZE),
+    "SMSEMOA": lambda: make_algorithm(SMSEMOA, pop_size=POP_SIZE),
 }
 
-
-"""#à ajouter ce-ci dans algorithms après l'adaptation 
-    "MOEAD": lambda: MOEAD(
-        ref_dirs=ref_dirs,
-        sampling=BinaryRandomSampling(),
-        crossover=TwoPointCrossover(),
-        mutation=BitflipMutation()
-    ), 
-    """
 algo_names = [a.lower() for a in algorithms.keys()] + ["aco"]
 
+
+# ---------------------------------------------------------------------------
+# Écriture des fronts
+# ---------------------------------------------------------------------------
+
+def save_front(path, F):
+    """Écrit un front pymoo (déjà en minimisation : profits négés)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if F is None:
+        print(f"ATTENTION : aucune solution faisable trouvée, front vide écrit dans {path}")
+        open(path, "w").close()
+        return
+    np.savetxt(path, np.atleast_2d(F), fmt="%.6f")
+
+
+def write_reference_union(pareto_files, res_file):
+    """(Re)crée res_file avec la concaténation des fronts listés.
+    L'ancien fichier et son résultat filtré (_dat) sont supprimés d'abord : relancer le
+    script ne mélange donc jamais d'anciens points aux nouveaux."""
+    for stale in (res_file, res_file + "_dat"):
+        if os.path.exists(stale):
+            os.remove(stale)
+    n_points = 0
+    with open(res_file, "w", encoding="utf-8") as out:
+        for pareto_file in pareto_files:
+            if not os.path.exists(pareto_file):
+                raise FileNotFoundError(f"Front manquant : {pareto_file}")
+            with open(pareto_file, "r", encoding="utf-8") as f:
+                for line in f:
+                    if line.strip():
+                        out.write(line.rstrip("\n") + "\n")
+                        n_points += 1
+    if n_points == 0:
+        raise ValueError(f"Aucun point à concaténer pour {res_file}")
+    print(f"{n_points} points concaténés dans {res_file}")
+
+
+def run_nondominated(args):
+    run_cmd = [NONDOMINATED_EXE] + args
+    print(f"Exécution : {' '.join(run_cmd)}")
+    result = subprocess.run(run_cmd, cwd=WORK_DIR)
+    if result.returncode != 0:
+        print(f"Erreur à l'exécution (code {result.returncode})")
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# Programme principal
+# ---------------------------------------------------------------------------
+
+def list_instances(mood):
+    """Chaque instance : fichier de données, dossier du front de référence, fichier de résultats ACO."""
+    if mood == "train":
+        return [{"dataset": f"dataset\\mood_train_dataset\\dataset_{i}_instance_100_items_{N_OBJ}_objectifs.txt",
+                 "ref_dir": f"dataset\\mood_train_dataset\\ref_dataset_{i}",
+                 "aco_result": f"results_train_dataset_{i}.txt"}
+                for i in range(5)]
+    return [{"dataset": f"dataset\\mood_val_dataset\\dataset_{i}_instance_{nb_items}_items_{N_OBJ}_objectifs.txt",
+             "ref_dir": f"dataset\\mood_val_dataset\\ref_dataset_{i}_{nb_items}_items",
+             "aco_result": f"results_val_dataset_{i}_{nb_items}_items.txt"}
+            for i in range(5) for nb_items in [100, 300]]
+            # for i in range(5) for nb_items in [100, 300, 500]]  # 500 items désactivé
+
+
 if __name__ == "__main__":
-    mood=sys.argv[1]
-    if mood=="train":
-        datasets=["dataset\\mood_train_dataset\\dataset_0_instance_100_items_2_objectifs.txt","dataset\\mood_train_dataset\\dataset_1_instance_100_items_2_objectifs.txt","dataset\\mood_train_dataset\\dataset_2_instance_100_items_2_objectifs.txt","dataset\\mood_train_dataset\\dataset_3_instance_100_items_2_objectifs.txt","dataset\\mood_train_dataset\\dataset_4_instance_100_items_2_objectifs.txt"]
+    mood = sys.argv[1]
+    assert mood in ["train", "val"], "usage : python calculate_ref_pareto_set.py train|val"
+    # Tous les chemins relatifs (datasets, résultats) sont relatifs au dossier du problème
+    os.chdir(WORK_DIR)
+    instances = list_instances(mood)
 
-        print("Exécution des algorithmes NSGA2 et NSGA3 et SMSEMOA  et WeightACO sur les instances du dataset...")
+    try:
+        print("Exécution des algorithmes NSGA2, NSGA3 et SMS-EMOA sur les instances du dataset...")
         for algo_name, algo_factory in algorithms.items():
-            
-            for i in range(5):
-                    for seed in [1, 2, 3]:
-                        algo = algo_factory()
+            for inst in instances:
+                for seed in SEEDS:
+                    algo = algo_factory()
+                    print(f"\n=== {algo_name} | {inst['dataset']} | seed {seed} ===")
+                    problem = MOMDKP(inst["dataset"])
+                    res = minimize(problem, algo, ('n_gen', N_GEN), seed=seed, verbose=True)
+                    save_front(os.path.join(inst["ref_dir"], f"pareto_front_{algo_name.lower()}_seed_{seed}.txt"), res.F)
 
-                        print(f"\n=== {algo.__class__.__name__} | instance {i} ==")
+        print("Lancement de l'ACO avec l'heuristique de base ...")
+        compile(WORK_DIR, "WeightACO.c", ACO_EXE, write_seed_heuristic())
+        for inst in instances:
+            # WeightACO ouvre son fichier de résultats en mode ajout : on repart d'un fichier vide
+            robust_remove(inst["aco_result"])
+            run_aco(WORK_DIR, ACO_EXE, args=[inst["dataset"], inst["aco_result"]])
+            extraire_pareto_sets(inst["aco_result"], inst["ref_dir"], N_OBJ)
 
-                        problem = MOMDKP(f"dataset\\mood_train_dataset\\dataset_{i}_instance_100_items_2_objectifs.txt")
+        print("\nTous les algorithmes ont été exécutés avec succès. Concaténation des fronts de Pareto...")
+        for inst in instances:
+            pareto_files = [os.path.join(inst["ref_dir"], f"pareto_front_{algo}_seed_{seed}.txt")
+                            for algo in algo_names for seed in SEEDS]
+            write_reference_union(pareto_files, os.path.join(inst["ref_dir"], "final_pareto_file.txt"))
 
+        print("\nFiltrage des solutions dominées avec nondominated.exe...")
+        for inst in instances:
+            run_nondominated(["--union", "--filter", os.path.join(inst["ref_dir"], "final_pareto_file.txt")])
 
-                        res = minimize(
-                            problem,
-                            algo,
-                            ('n_gen', 300),
-                            seed=seed,
-                            verbose=True
-                        )
-                        os.makedirs(f"dataset\\mood_train_dataset\\ref_dataset_{i}", exist_ok=True)
+        print("\nVérification de la non-dominance des fronts filtrés...")
+        for inst in instances:
+            run_nondominated(["--verbose", os.path.join(inst["ref_dir"], "final_pareto_file.txt_dat")])
 
-
-                        np.savetxt(f"dataset\\mood_train_dataset\\ref_dataset_{i}\\pareto_front_{algo.__class__.__name__.lower()}_seed_{seed}.txt", res.F, fmt="%.6f")
-
-
-        print("Lancement pour l'ACO ...")
-        compile(WORK_DIR,"WeightACO.c","WeightACO")
-        for dataset in datasets:
-                    run_aco("WeightACO",args=[dataset])
-
-
-        #extraire les sets de pareto à partir des résultats de l'ACO
-
-        aco_results=[("results_train_dataset_0.txt", "dataset\\mood_train_dataset\\ref_dataset_0"),
-                        ("results_train_dataset_1.txt", "dataset\\mood_train_dataset\\ref_dataset_1"),
-                        ("results_train_dataset_2.txt", "dataset\\mood_train_dataset\\ref_dataset_2"),
-                        ("results_train_dataset_3.txt", "dataset\\mood_train_dataset\\ref_dataset_3"),
-                        ("results_train_dataset_4.txt", "dataset\\mood_train_dataset\\ref_dataset_4")]
-            
-        for (algo_result_file, pareto_output_dir) in aco_results:
-            extraire_pareto_sets(algo_result_file, pareto_output_dir,2)
-        
-
-       
-        print("\nTous les algorithmes ont été exécutés avec succès. concaténation des fronts de pareto...")
-
-
-        for i in [0, 1, 2, 3, 4]:
-                
-                    for algo in algo_names:
-                        for seed in [1, 2, 3]:
-                                
-                                pareto_file = f"dataset\\mood_train_dataset\\ref_dataset_{i}\\pareto_front_{algo}_seed_{seed}.txt"
-                                res_file = f"dataset\\mood_train_dataset\\ref_dataset_{i}\\final_pareto_file.txt"
-                                append_pareto_to_res(pareto_file, res_file)
-
-        
-
-
-
-        print("\nTous les front de pareto ont été concaténés. Exécution de l'outil nondominated.exe pour filtrer les solutions non dominées...")
-
-
-        for i in [0, 1, 2, 3, 4]:
-            
-                res_file = f"dataset\\mood_train_dataset\\ref_dataset_{i}\\final_pareto_file.txt"
-                run_cmd = [
-                "./nondominated.exe",
-                "--union",
-                "--filter",
-                res_file]
-                print(f"Exécution : {' '.join(run_cmd)}")
-                
-                result = subprocess.run(run_cmd, cwd=WORK_DIR)  
-                
-                if result.returncode != 0:
-                    print(f"Erreur à l'exécution (code {result.returncode})")
-                    sys.exit(1)
-
-        print("\nToutes les solutions non dominées ont été filtrées avec succès. Vérification  de la non-dominance des solutions filtrées...")
-
-
-        for i in [0, 1, 2, 3, 4]:
-                res_file = f"dataset\\mood_train_dataset\\ref_dataset_{i}\\final_pareto_file.txt_dat"
-                run_cmd = [
-                "./nondominated.exe",
-                "--verbose",
-                res_file]
-                print(f"Exécution : {' '.join(run_cmd)}")
-                
-                result = subprocess.run(run_cmd, cwd=WORK_DIR)  
-                
-                if result.returncode != 0:
-                    print(f"Erreur à l'exécution (code {result.returncode})")
-                    sys.exit(1)
-    
-    elif mood=="val":
-        from itertools import product
-
-        datasets=[f"dataset\\mood_val_dataset\\dataset_{i}_instance_{nb_items}_items_2_objectifs.txt" for i,nb_items in product([0,1,2,3,4],[100,300,500])]
-        
-        print("Exécution des algorithmes NSGA2 et NSGA3 et SMSEMOA et WeightACO sur les instances du dataset...")
-        for algo_name, algo_factory in algorithms.items():
-            
-            for i in range(5):
-                    for nb_items in [100,300,500]:
-                        for seed in [1, 2, 3]:
-                            algo = algo_factory()
-
-                            print(f"\n=== {algo.__class__.__name__} | instance {i} {nb_items} items ==")
-
-                            problem = MOMDKP(f"dataset\\mood_val_dataset\\dataset_{i}_instance_{nb_items}_items_2_objectifs.txt")
-
-
-                            res = minimize(
-                                problem,
-                                algo,
-                                ('n_gen', 300),
-                                seed=seed,
-                                verbose=True
-                            )
-
-                            
-                       
-                            os.makedirs(f"dataset\\mood_val_dataset\\ref_dataset_{i}_{nb_items}_items", exist_ok=True)
-
-
-                            np.savetxt(f"dataset\\mood_val_dataset\\ref_dataset_{i}_{nb_items}_items\\pareto_front_{algo.__class__.__name__.lower()}_seed_{seed}.txt", res.F, fmt="%.6f")
-
-        
-        print("Lancement pour l'ACO ...")
-        compile(WORK_DIR,"WeightACO.c","WeightACO") 
-        for nb_items in [100,300,500]:
-            for i in range(5):
-                    run_aco(f"WeightACO",args=[f"dataset\\mood_val_dataset\\dataset_{i}_instance_{nb_items}_items_2_objectifs.txt"])
-
-
-        
-        #extraire les sets de pareto à partir des résultats de l'ACO
-        
-
-        val_aco_results=[("results_val_dataset_0_100_items.txt", "dataset\\mood_val_dataset\\ref_dataset_0_100_items"),
-                 ("results_val_dataset_1_100_items.txt", "dataset\\mood_val_dataset\\ref_dataset_1_100_items"),
-                 ("results_val_dataset_2_100_items.txt", "dataset\\mood_val_dataset\\ref_dataset_2_100_items"),
-                 ("results_val_dataset_3_100_items.txt", "dataset\\mood_val_dataset\\ref_dataset_3_100_items"),
-                 ("results_val_dataset_4_100_items.txt", "dataset\\mood_val_dataset\\ref_dataset_4_100_items"),
-                 ("results_val_dataset_0_300_items.txt", "dataset\\mood_val_dataset\\ref_dataset_0_300_items"),
-                 ("results_val_dataset_1_300_items.txt", "dataset\\mood_val_dataset\\ref_dataset_1_300_items"),
-                 ("results_val_dataset_2_300_items.txt", "dataset\\mood_val_dataset\\ref_dataset_2_300_items"),
-                 ("results_val_dataset_3_300_items.txt", "dataset\\mood_val_dataset\\ref_dataset_3_300_items"),
-                 ("results_val_dataset_4_300_items.txt", "dataset\\mood_val_dataset\\ref_dataset_4_300_items"),
-                 ("results_val_dataset_0_500_items.txt", "dataset\\mood_val_dataset\\ref_dataset_0_500_items"),
-                 ("results_val_dataset_1_500_items.txt", "dataset\\mood_val_dataset\\ref_dataset_1_500_items"),
-                 ("results_val_dataset_2_500_items.txt", "dataset\\mood_val_dataset\\ref_dataset_2_500_items"),
-                 ("results_val_dataset_3_500_items.txt", "dataset\\mood_val_dataset\\ref_dataset_3_500_items"),
-                 ("results_val_dataset_4_500_items.txt", "dataset\\mood_val_dataset\\ref_dataset_4_500_items"),]
-        
-            
-        for (algo_result_file, pareto_output_dir) in val_aco_results:
-            extraire_pareto_sets(algo_result_file, pareto_output_dir,2)
-        
-
-
-        print("\nTous les algorithmes ont été exécutés avec succès. Concaténation des fronts de pareto...")
-        
-      
-        for i in [0, 1, 2, 3, 4]:
-                
-            for algo in algo_names:
-                for seed in [1, 2, 3]:
-                        for nb_items in [100,300,500]:
-                        
-                            pareto_file = f"dataset\\mood_val_dataset\\ref_dataset_{i}_{nb_items}_items\\pareto_front_{algo}_seed_{seed}.txt"
-                            res_file = f"dataset\\mood_val_dataset\\ref_dataset_{i}_{nb_items}_items\\final_pareto_file.txt"
-                            append_pareto_to_res(pareto_file, res_file)
-
-        
-
-
-
-        print("\nTous les front de pareto ont été concaténés. Exécution de l'outil nondominated.exe pour filtrer les solutions non dominées...")
-
-
-        for i in [0, 1, 2, 3, 4]:
-                for nb_items in [100,300,500]:
-            
-                    res_file = f"dataset\\mood_val_dataset\\ref_dataset_{i}_{nb_items}_items\\final_pareto_file.txt"
-                    run_cmd = [
-                    "./nondominated.exe",
-                    "--union",
-                    "--filter",
-                    res_file]
-                    print(f"Exécution : {' '.join(run_cmd)}")
-                    
-                    result = subprocess.run(run_cmd, cwd=WORK_DIR)  
-                    
-                    if result.returncode != 0:
-                        print(f"Erreur à l'exécution (code {result.returncode})")
-                        sys.exit(1)
-
-        print("\nToutes les solutions non dominées ont été filtrées avec succès. Vérification  de la non-dominance des solutions filtrées...")
-
-
-        for i in [0, 1, 2, 3, 4]:
-            for nb_items in [100,300,500]:
-                res_file = f"dataset\\mood_val_dataset\\ref_dataset_{i}_{nb_items}_items\\final_pareto_file.txt_dat"
-                run_cmd = [
-                "./nondominated.exe",
-                "--verbose",
-                res_file]
-                print(f"Exécution : {' '.join(run_cmd)}")
-                
-                result = subprocess.run(run_cmd, cwd=WORK_DIR)  
-                
-                if result.returncode != 0:
-                    print(f"Erreur à l'exécution (code {result.returncode})")
-                    sys.exit(1)
-         
-    
+    finally:
+        robust_remove(os.path.join(WORK_DIR, f"{ACO_EXE}.exe"))
+        robust_remove(os.path.join(WORK_DIR, SEED_HEURISTIC_C))
+        for inst in instances:
+            robust_remove(inst["aco_result"])
