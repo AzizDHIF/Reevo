@@ -44,11 +44,12 @@ if __name__ == "__main__":
 
     print("[*] Running ...")
     mood = sys.argv[2]
-    basic_heuristic = mood == "val for basic heuristic"  # mood est ensuite remplacé par "val"
-    if mood == "val for basic heuristic":
-        # écrire le seed heuristic dans gpt.py puis lancer l'évaluation en mode val
+    # mood est ensuite remplacé par "val" / "train"
+    basic_heuristic = mood in ["val for basic heuristic", "train for basic heuristic"]
+    if basic_heuristic:
+        # écrire le seed heuristic dans gpt.py puis lancer l'évaluation en mode val / train
         write_seed_heuristic(WORK_DIR, "gpt.py")
-        mood = "val"
+        mood = "val" if mood == "val for basic heuristic" else "train"
 
     dataset_config= train_dataset_config if mood == "train" else val_dataset_config
     
@@ -104,15 +105,38 @@ if __name__ == "__main__":
             
             ##hypervolume
             # train : HV brut (non normalisé) uniquement ; c'est aussi la valeur optimisée par ReEvo
-            mean_hypervolume,_=calculate_meanHypervolumes(WORK_DIR,train_results,pareto_ref_files,with_normalized=False)
+            # (train de l'heuristique de base : HV brut et HV normalisé)
+            mean_hypervolume,mean_normalized_hypervolume=calculate_meanHypervolumes(WORK_DIR,train_results,pareto_ref_files,with_normalized=basic_heuristic)
             ##epsilon
             mean_epsilon=calculate_meanEpsilon(WORK_DIR,train_results,pareto_ref_files)
-            metric=sys.argv[3]
+            metric=sys.argv[3] if len(sys.argv) > 3 else "hypervolume"
             assert metric in ["hypervolume","epsilon"]
             elapsed_train = time.perf_counter() - start_time_train
             print(f"execution time for evaluation : {elapsed_train:.2f} seconds ({elapsed_train/60:.2f} minutes)")
                          
-            if metric=="hypervolume":
+            if basic_heuristic:
+                # résultats du train de l'heuristique de base, à côté de ses fronts de Pareto
+                shutil.copytree(
+                    os.path.join(WORK_DIR, id_response_folder, "pareto_set"),
+                    os.path.join(WORK_DIR, "basic_heuristic_evaluation", "pareto_set_train"),
+                    dirs_exist_ok=True,
+                )
+                metric_lines = [
+                    f"execution time for evaluation : {elapsed_train:.2f} seconds ({elapsed_train/60:.2f} minutes)",
+                    "[*] Average for hypervolume and epsilon on train datasets:",
+                    f"[*] Average for hypervolume for train dataset 24 cities: {mean_normalized_hypervolume}",
+                    f"[*] Average for non-normalized hypervolume for train dataset 24 cities: {mean_hypervolume}",
+                    f"[*] Average for epsilon for train dataset 24 cities: {mean_epsilon}",
+                ]
+                for line in metric_lines:
+                    print(line)
+                metrics_file = os.path.join(WORK_DIR, "basic_heuristic_evaluation", "metrics_of_basic_heuristics_train.txt")
+                with open(metrics_file, "w", encoding="utf-8") as f:
+                    f.write("\n".join(metric_lines) + "\n")
+                print(f"[*] Metrics written to {metrics_file}")
+                print(f"[*] OBJ: {mean_hypervolume if metric=='hypervolume' else mean_epsilon}")
+
+            elif metric=="hypervolume":
                 print("[*] moyenne pour hypervolume (non normalisé) :")
                 
                 print(f"[*] OBJ: {mean_hypervolume}")

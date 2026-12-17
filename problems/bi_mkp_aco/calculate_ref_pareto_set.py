@@ -1,15 +1,26 @@
 """Construit les fronts de référence des instances bi-objectif du MO-MKP.
 
-Front de référence = union non dominée des fronts obtenus par :
-  - NSGA2, NSGA3 et SMS-EMOA (pymoo), avec réparation et initialisation gloutonnes ;
+Front de référence = union non dominée des fronts obtenus par 5 algorithmes :
+  - NSGA2, NSGA3, MOEA/D et SMS-EMOA (pymoo), avec réparation et initialisation gloutonnes ;
   - l'ACO (WeightACO.c) avec l'heuristique de BASE (prompts/bi_mkp_aco/seed_func.txt).
-Chaque méthode est lancée avec les graines SEEDS.
+Chaque algorithme est lancé avec les graines SEEDS (5 graines).
+
+Pour que la référence soit solide :
+  - budget élevé (POP_SIZE x N_GEN évaluations par exécution pymoo, ACO_MAXCYCLE cycles pour l'ACO) ;
+  - chaque exécution pymoo garde une archive externe de TOUTES les solutions faisables non
+    dominées rencontrées, pas seulement la population finale (limitée à POP_SIZE points).
 
 Usage (depuis n'importe quel dossier) :
-    python calculate_ref_pareto_set.py train
+    python calculate_ref_pareto_set.py train                 # tous les algorithmes
     python calculate_ref_pareto_set.py val
+    python calculate_ref_pareto_set.py train smsemoa         # seulement les algorithmes nommés
+    python calculate_ref_pareto_set.py val smsemoa
+Avec des algorithmes nommés (parmi nsga2, nsga3, moead, smsemoa, aco), seuls ceux-là sont
+relancés ; les fronts déjà calculés des autres algorithmes sont réutilisés tels quels, puis
+le front de référence (final_pareto_file.txt et _dat) est reconstruit à partir des 5.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,12 +30,15 @@ import numpy as np
 
 from pymoo.config import Config
 Config.warnings['not_compiled'] = False
+from pymoo.algorithms.moo.moead import MOEAD
 from pymoo.algorithms.moo.nsga2 import NSGA2
 from pymoo.algorithms.moo.nsga3 import NSGA3
 from pymoo.algorithms.moo.sms import SMSEMOA
+from pymoo.core.callback import Callback
 from pymoo.core.problem import ElementwiseProblem
 from pymoo.core.repair import Repair
 from pymoo.core.sampling import Sampling
+from pymoo.decomposition.tchebicheff import Tchebicheff
 from pymoo.operators.crossover.pntx import TwoPointCrossover
 from pymoo.operators.mutation.bitflip import BitflipMutation
 from pymoo.optimize import minimize
@@ -37,13 +51,24 @@ N_OBJ = 2
 # jamais le contenu courant de gpt.c (que ReEvo réécrit à chaque évaluation et en fin de run).
 SEED_FUNC_FILE = os.path.join(WORK_DIR, "..", "..", "prompts", "bi_mkp_aco", "seed_func.txt")
 SEED_HEURISTIC_C = "seed_heuristic_reference.c"
+# Copie de WeightACO.c avec le nombre de graines et de cycles de la référence :
+# WeightACO.c lui-même (utilisé par eval.py) n'est jamais modifié.
+ACO_REFERENCE_C = "reference_WeightACO.c"
 # Nom volontairement différent de "WeightACO_*" : main.py/sweep() supprime ces exécutables.
 ACO_EXE = "reference_WeightACO"
 NONDOMINATED_EXE = os.path.join(WORK_DIR, "nondominated.exe")
 
-POP_SIZE = 100
-N_GEN = 300
-SEEDS = [1, 2, 3]
+SEEDS = [1, 2, 3, 4, 5]
+
+# --- Budget des algorithmes pymoo -------------------------------------------
+POP_SIZE = 200
+N_GEN = 1000                    # 200 000 évaluations par exécution
+MOEAD_N_NEIGHBORS = 20          # T = 20, valeur de l'article original de MOEA/D
+
+# --- Budget de l'ACO --------------------------------------------------------
+# WeightACO parcourt les 21 vecteurs de poids en aller-retour : 42 cycles = 1 aller-retour
+# (valeur utilisée pendant l'évolution par eval.py). La référence en fait 10.
+ACO_MAXCYCLE = 420
 
 
 # ---------------------------------------------------------------------------
@@ -57,6 +82,23 @@ def write_seed_heuristic():
     with open(os.path.join(WORK_DIR, SEED_HEURISTIC_C), "w", encoding="utf-8") as f:
         f.write('#include "HBACO.h"\n#include <math.h>\n' + seed_code + "\n")
     return SEED_HEURISTIC_C
+
+
+def write_reference_aco_source():
+    """Copie WeightACO.c en fixant le nombre de graines (boucle k = 1..n) et de cycles."""
+    with open(os.path.join(WORK_DIR, "WeightACO.c"), "r", encoding="utf-8", errors="replace") as f:
+        source = f.read()
+    substitutions = [
+        (r"for\s*\(\s*k\s*=\s*1\s*;\s*k\s*<=\s*\d+\s*;", f"for(k=1;k<={len(SEEDS)};"),
+        (r"int\s+maxcycle\s*=\s*\d+\s*;", f"int maxcycle={ACO_MAXCYCLE};"),
+    ]
+    for pattern, replacement in substitutions:
+        source, n = re.subn(pattern, replacement, source)
+        if n != 1:
+            raise RuntimeError(f"WeightACO.c : motif '{pattern}' trouvé {n} fois (1 attendu)")
+    with open(os.path.join(WORK_DIR, ACO_REFERENCE_C), "w", encoding="utf-8") as f:
+        f.write(source)
+    return ACO_REFERENCE_C
 
 
 def compile(WORK_DIR, c_file_name, exe_file_name, heuristic_file):
@@ -73,7 +115,9 @@ def run_aco(WORK_DIR, executable, args=[]):
     run_cmd = [exe_path] + args
 
     try:
-        result = subprocess.run(run_cmd, cwd=WORK_DIR, encoding="utf-8", errors="replace")
+        # stdout de l'ACO (un "cycle k" par cycle) ignoré : seul le fichier de résultats compte
+        result = subprocess.run(run_cmd, cwd=WORK_DIR, encoding="utf-8", errors="replace",
+                                stdout=subprocess.DEVNULL)
     except FileNotFoundError as e:
         print(f"[ERREUR] FileNotFoundError : {e}")
         raise
@@ -119,6 +163,8 @@ def extraire_pareto_sets(fichier_entree, dossier_sortie, n_dim):
         fichier_sortie.close()
 
     print(f"{compteur} fichiers créés dans '{dossier_sortie}'")
+    if compteur != len(SEEDS):
+        raise RuntimeError(f"L'ACO a produit {compteur} fronts au lieu de {len(SEEDS)}")
 
 
 def robust_remove(path, retries=10, delay=0.5):
@@ -170,16 +216,20 @@ def read_instance(filename):
 
 
 class MOMDKP(ElementwiseProblem):
+    """constrained=False : contraintes de capacité non déclarées à pymoo (MOEA/D de pymoo
+    refuse les problèmes contraints). La faisabilité est alors garantie par GreedyRepair,
+    appliquée à toute solution avant évaluation, et revérifiée dans l'archive."""
 
-    def __init__(self, filename):
+    def __init__(self, filename, constrained=True):
 
         self.n_items, self.n_obj, self.capacities, \
         self.weights, self.profits = read_instance(filename)
+        self.constrained = constrained
 
         super().__init__(
             n_var=self.n_items,
             n_obj=self.n_obj,
-            n_ieq_constr=self.n_obj,
+            n_ieq_constr=self.n_obj if constrained else 0,
             xl=0,
             xu=1
         )
@@ -188,7 +238,8 @@ class MOMDKP(ElementwiseProblem):
         # Même calcul (produit matriciel) que dans greedy_repair_fill, pour que les
         # solutions réparées soient jugées faisables exactement de la même façon.
         out["F"] = -(self.profits @ x)
-        out["G"] = self.weights @ x - self.capacities
+        if self.constrained:
+            out["G"] = self.weights @ x - self.capacities
 
 
 # ---------------------------------------------------------------------------
@@ -270,10 +321,53 @@ class GreedySampling(Sampling):
 
 
 # ---------------------------------------------------------------------------
+# Archive externe des solutions non dominées
+# ---------------------------------------------------------------------------
+
+def update_archive(A, C):
+    """Fusionne les points C dans l'archive non dominée A (minimisation, sans doublons)."""
+    if len(C) == 0:
+        return A
+    C = np.unique(C, axis=0)
+    # points de C faiblement dominés (ou égaux) par un point de l'archive : rejetés
+    if len(A):
+        weakly_dominated = np.all(A[None, :, :] <= C[:, None, :], axis=2).any(axis=1)
+        C = C[~weakly_dominated]
+        if len(C) == 0:
+            return A
+    # non-dominance à l'intérieur de C (les doublons ont déjà été retirés)
+    le = np.all(C[None, :, :] <= C[:, None, :], axis=2)   # le[i, j] : C[j] <= C[i]
+    np.fill_diagonal(le, False)
+    C = C[~le.any(axis=1)]
+    # points de l'archive dominés par un nouveau point : retirés
+    if len(A):
+        dominated = (np.all(C[None, :, :] <= A[:, None, :], axis=2)
+                     & np.any(C[None, :, :] < A[:, None, :], axis=2)).any(axis=1)
+        A = A[~dominated]
+    return np.vstack([A, C]) if len(A) else C
+
+
+class ArchiveCallback(Callback):
+    """Après chaque génération, ajoute à l'archive les solutions faisables de la population.
+    La faisabilité est recalculée à partir de X, quel que soit l'algorithme."""
+
+    def __init__(self):
+        super().__init__()
+        self.archive = np.empty((0, N_OBJ))
+
+    def notify(self, algorithm):
+        problem = algorithm.problem
+        X = np.asarray(algorithm.pop.get("X"), dtype=float)
+        F = algorithm.pop.get("F")
+        feasible = np.all(X @ problem.weights.T <= problem.capacities, axis=1)
+        self.archive = update_archive(self.archive, F[feasible])
+
+
+# ---------------------------------------------------------------------------
 # Algorithmes de l'état de l'art
 # ---------------------------------------------------------------------------
 
-# 2 objectifs : n_partitions = POP_SIZE - 1 donne 100 directions (= taille de population des autres algorithmes)
+# 2 objectifs : n_partitions = POP_SIZE - 1 donne POP_SIZE directions
 ref_dirs = get_reference_directions("das-dennis", N_OBJ, n_partitions=POP_SIZE - 1)
 
 
@@ -287,10 +381,19 @@ def make_algorithm(algorithm_class, **kwargs):
     )
 
 
+# nom -> (fabrique de l'algorithme, problème déclaré avec contraintes ?)
 algorithms = {
-    "NSGA2": lambda: make_algorithm(NSGA2, pop_size=POP_SIZE),
-    "NSGA3": lambda: make_algorithm(NSGA3, ref_dirs=ref_dirs, pop_size=POP_SIZE),
-    "SMSEMOA": lambda: make_algorithm(SMSEMOA, pop_size=POP_SIZE),
+    "NSGA2": (lambda: make_algorithm(NSGA2, pop_size=POP_SIZE), True),
+    "NSGA3": (lambda: make_algorithm(NSGA3, ref_dirs=ref_dirs, pop_size=POP_SIZE), True),
+    # MOEA/D : population = nombre de directions ; Tchebycheff, comme dans l'article
+    # original pour le MOKP (Zhang & Li, IEEE TEVC 2007)
+    "MOEAD": (lambda: make_algorithm(MOEAD, ref_dirs=ref_dirs, n_neighbors=MOEAD_N_NEIGHBORS,
+                                     decomposition=Tchebicheff()), False),
+    # SMS-EMOA : sélection par contribution à l'hypervolume (Beume et al., EJOR 2007).
+    # Version générationnelle de pymoo (POP_SIZE descendants par génération) plutôt que
+    # stationnaire (1 descendant) : même budget d'évaluations que NSGA2/NSGA3, coût raisonnable.
+    # Contraintes déclarées : la survie de pymoo écarte les infaisables (de toute façon réparés).
+    "SMSEMOA": (lambda: make_algorithm(SMSEMOA, pop_size=POP_SIZE), True),
 }
 
 algo_names = [a.lower() for a in algorithms.keys()] + ["aco"]
@@ -301,9 +404,9 @@ algo_names = [a.lower() for a in algorithms.keys()] + ["aco"]
 # ---------------------------------------------------------------------------
 
 def save_front(path, F):
-    """Écrit un front pymoo (déjà en minimisation : profits négés)."""
+    """Écrit un front (déjà en minimisation : profits négés)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if F is None:
+    if F is None or len(F) == 0:
         print(f"ATTENTION : aucune solution faisable trouvée, front vide écrit dans {path}")
         open(path, "w").close()
         return
@@ -360,32 +463,47 @@ def list_instances(mood):
 
 
 if __name__ == "__main__":
+    usage = "usage : python calculate_ref_pareto_set.py train|val [" + "|".join(algo_names) + " ...]"
+    assert len(sys.argv) >= 2 and sys.argv[1] in ["train", "val"], usage
     mood = sys.argv[1]
-    assert mood in ["train", "val"], "usage : python calculate_ref_pareto_set.py train|val"
+    # Algorithmes à (re)lancer : tous par défaut, sinon ceux nommés après train|val
+    to_run = [a.lower() for a in sys.argv[2:]] or algo_names
+    unknown = [a for a in to_run if a not in algo_names]
+    assert not unknown, f"algorithme(s) inconnu(s) : {unknown}\n{usage}"
     # Tous les chemins relatifs (datasets, résultats) sont relatifs au dossier du problème
     os.chdir(WORK_DIR)
     instances = list_instances(mood)
 
     try:
-        print("Exécution des algorithmes NSGA2, NSGA3 et SMS-EMOA sur les instances du dataset...")
-        for algo_name, algo_factory in algorithms.items():
+        pymoo_to_run = {name: algo for name, algo in algorithms.items() if name.lower() in to_run}
+        print(f"Exécution de {', '.join(pymoo_to_run) or 'aucun algorithme pymoo'} (pop {POP_SIZE}, "
+              f"{N_GEN} générations, graines {SEEDS}) sur les instances du dataset...")
+        for algo_name, (algo_factory, constrained) in pymoo_to_run.items():
             for inst in instances:
+                problem = MOMDKP(inst["dataset"], constrained=constrained)
                 for seed in SEEDS:
-                    algo = algo_factory()
-                    print(f"\n=== {algo_name} | {inst['dataset']} | seed {seed} ===")
-                    problem = MOMDKP(inst["dataset"])
-                    res = minimize(problem, algo, ('n_gen', N_GEN), seed=seed, verbose=True)
-                    save_front(os.path.join(inst["ref_dir"], f"pareto_front_{algo_name.lower()}_seed_{seed}.txt"), res.F)
+                    start = time.time()
+                    callback = ArchiveCallback()
+                    minimize(problem, algo_factory(), ('n_gen', N_GEN), seed=seed,
+                             callback=callback, verbose=False)
+                    save_front(os.path.join(inst["ref_dir"], f"pareto_front_{algo_name.lower()}_seed_{seed}.txt"),
+                               callback.archive)
+                    print(f"{algo_name} | {inst['dataset']} | seed {seed} : "
+                          f"{len(callback.archive)} points non dominés ({time.time() - start:.0f} s)")
 
-        print("Lancement de l'ACO avec l'heuristique de base ...")
-        compile(WORK_DIR, "WeightACO.c", ACO_EXE, write_seed_heuristic())
-        for inst in instances:
-            # WeightACO ouvre son fichier de résultats en mode ajout : on repart d'un fichier vide
-            robust_remove(inst["aco_result"])
-            run_aco(WORK_DIR, ACO_EXE, args=[inst["dataset"], inst["aco_result"]])
-            extraire_pareto_sets(inst["aco_result"], inst["ref_dir"], N_OBJ)
+        if "aco" in to_run:
+            print(f"\nLancement de l'ACO avec l'heuristique de base ({ACO_MAXCYCLE} cycles, {len(SEEDS)} graines)...")
+            compile(WORK_DIR, write_reference_aco_source(), ACO_EXE, write_seed_heuristic())
+            for inst in instances:
+                # WeightACO ouvre son fichier de résultats en mode ajout : on repart d'un fichier vide
+                robust_remove(inst["aco_result"])
+                run_aco(WORK_DIR, ACO_EXE, args=[inst["dataset"], inst["aco_result"]])
+                extraire_pareto_sets(inst["aco_result"], inst["ref_dir"], N_OBJ)
+        else:
+            print("\nACO non relancé : réutilisation des fronts pareto_front_aco_seed_*.txt existants.")
 
-        print("\nTous les algorithmes ont été exécutés avec succès. Concaténation des fronts de Pareto...")
+        print(f"\nAlgorithmes exécutés : {', '.join(to_run)}. "
+              f"Concaténation des fronts de Pareto des {len(algo_names)} algorithmes...")
         for inst in instances:
             pareto_files = [os.path.join(inst["ref_dir"], f"pareto_front_{algo}_seed_{seed}.txt")
                             for algo in algo_names for seed in SEEDS]
@@ -402,5 +520,6 @@ if __name__ == "__main__":
     finally:
         robust_remove(os.path.join(WORK_DIR, f"{ACO_EXE}.exe"))
         robust_remove(os.path.join(WORK_DIR, SEED_HEURISTIC_C))
+        robust_remove(os.path.join(WORK_DIR, ACO_REFERENCE_C))
         for inst in instances:
             robust_remove(inst["aco_result"])

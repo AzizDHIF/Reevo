@@ -966,7 +966,7 @@ int main(int argc, char* argv[])
 
  
 
-   for(k=1;k<=5;k++){
+   for(k=1;k<=3;k++){
  
     init_time=0.0;
     duration=0;

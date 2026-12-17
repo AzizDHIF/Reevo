@@ -1,8 +1,8 @@
-execution time for evaluation : 2174.48 seconds (36.24 minutes)
+execution time for evaluation : 2515.73 seconds (41.93 minutes)
 [*] Average for hypervolume and epsilon:
-[*] Average for hypervolume for dataset 100 items: 0.9570581457739766
-[*] Average for non-normalized hypervolume for dataset 100 items: 327.0220448606658
-[*] Average for epsilon for dataset 100 items: 0.44590039999999914
-[*] Average for hypervolume for dataset 300 items: 0.9367549530236412
-[*] Average for non-normalized hypervolume for dataset 300 items: 14517.79865329489
-[*] Average for epsilon for dataset 300 items: 1.812215200000002
+[*] Average for hypervolume for dataset 100 items: 0.9514123641656951
+[*] Average for non-normalized hypervolume for dataset 100 items: 363.0932238523944
+[*] Average for epsilon for dataset 100 items: 0.4524128000000006
+[*] Average for hypervolume for dataset 300 items: 0.876982508619179
+[*] Average for non-normalized hypervolume for dataset 300 items: 14632.528816559749
+[*] Average for epsilon for dataset 300 items: 2.175370200000002

@@ -1,8 +1,8 @@
-execution time for evaluation : 4734.03 seconds (78.90 minutes)
+execution time for evaluation : 2323.40 seconds (38.72 minutes)
 [*] Average for hypervolume and epsilon:
-[*] Average for hypervolume for dataset 24 cities: 0.9892682364419133
-[*] Average for non-normalized hypervolume for dataset 24 cities: 44.3191710315711
-[*] Average for epsilon for dataset 24 cities: 0.20142343998268034
-[*] Average for hypervolume for dataset 32 cities: 0.9966825414182807
-[*] Average for non-normalized hypervolume for dataset 32 cities: 61.47627660252507
-[*] Average for epsilon for dataset 32 cities: 0.2136798766064666
+[*] Average for hypervolume for dataset 24 cities: 0.9496747696076685
+[*] Average for non-normalized hypervolume for dataset 24 cities: 53.8268095033287
+[*] Average for epsilon for dataset 24 cities: 0.3744418700282203
+[*] Average for hypervolume for dataset 32 cities: 0.9045559653315718
+[*] Average for non-normalized hypervolume for dataset 32 cities: 132.93342997852702
+[*] Average for epsilon for dataset 32 cities: 0.9742006284459567
